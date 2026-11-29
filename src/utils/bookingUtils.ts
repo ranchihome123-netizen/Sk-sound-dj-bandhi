@@ -1,18 +1,11 @@
 import { Booking } from '../types';
 
 /**
- * Customer can edit a booking only BEFORE payment is submitted/verified.
- * Locked once any payment is credited (advancePaid > 0), UTR is submitted,
- * or booking is confirmed/completed/cancelled.
+ * Customer can edit any active booking even after booking/payment/confirmation,
+ * as long as it has not been cancelled or marked completed.
  */
 export function canCustomerEditBooking(booking: Booking): boolean {
-  if ((booking.advancePaid || 0) > 0) return false;
-  if (
-    booking.status === 'utr_submitted' ||
-    booking.status === 'confirmed' ||
-    booking.status === 'completed' ||
-    booking.status === 'cancelled'
-  ) {
+  if (booking.status === 'completed' || booking.status === 'cancelled') {
     return false;
   }
   return true;
@@ -56,6 +49,10 @@ export function buildCustomerEditSummary(prev: Booking, next: Booking): string {
 
   if (prev.location.trim() !== next.location.trim()) {
     changes.push(`Location updated`);
+  }
+
+  if ((prev.exactLocation || '').trim() !== (next.exactLocation || '').trim()) {
+    changes.push(`Exact location updated`);
   }
 
   if ((prev.requirementPhoto || '') !== (next.requirementPhoto || '')) {

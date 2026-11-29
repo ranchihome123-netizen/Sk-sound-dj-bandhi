@@ -118,13 +118,16 @@ export const BookingSlipModal: React.FC<BookingSlipModalProps> = ({
         ? `\n*${rewardPercent}% Reward Earned (Next Booking):* +₹${earnedReward.toLocaleString('en-IN')}`
         : '';
 
+    const exactLocLine = booking.exactLocation ? `\n*Exact Location:* ${booking.exactLocation}` : '';
+    const mapPinLine = booking.locationMapUrl ? `\n*GPS Map Pin:* ${booking.locationMapUrl}` : '';
+
     const text = `*${business.businessNameEn || 'SK Sound DJ Bandhi'} - Official Booking Slip*
 -------------------------------
 *Booking No:* ${booking.bookingNumber}
 *Customer:* ${booking.customerName} (${booking.customerPhone})
 *Event Dates:* ${dateRangeText}
 *Booking Type:* ${getEventLabel(booking)}
-*Location:* ${booking.location}${itemsLine}
+*Location:* ${booking.location}${exactLocLine}${mapPinLine}${itemsLine}
 ${booking.requirementItemsText ? `*Requested Items:* ${booking.requirementItemsText}` : ''}
 -------------------------------
 *Payment Mode:* ${booking.paymentMode}
@@ -276,6 +279,22 @@ ${booking.discountCode && (booking.discountAmount || 0) > 0 ? `*Subtotal:* ₹${
                 <div className={`mt-0.5 ${labelMutedClass}`}>
                   Location: {booking.location}
                 </div>
+                {booking.exactLocation && (
+                  <div className={`mt-0.5 text-[11px] font-semibold ${bodyTextClass}`}>
+                    Exact Spot: {booking.exactLocation}
+                  </div>
+                )}
+                {booking.locationMapUrl && (
+                  <a
+                    href={booking.locationMapUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className={`mt-0.5 inline-flex items-center gap-1 text-[10px] font-bold underline ${isDarkSlip ? 'text-cyan-300' : 'text-amber-800'}`}
+                  >
+                    <MapPin className="w-3 h-3" />
+                    <span>Open GPS Map Pin</span>
+                  </a>
+                )}
               </div>
 
               {/* Owner Details with Photo */}

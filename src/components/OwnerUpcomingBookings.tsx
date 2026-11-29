@@ -10,13 +10,15 @@ import {
   Clock,
   AlertCircle,
   CheckCircle2,
-  Edit3
+  Edit3,
+  Bell
 } from 'lucide-react';
 
 interface OwnerUpcomingBookingsProps {
   bookings: Booking[];
   onViewSlip: (booking: Booking) => void;
   onOpenAllBookings?: () => void;
+  onSend24hReminderNow?: (booking: Booking) => void;
 }
 
 const parseLocalDate = (dateStr: string): Date | null => {
@@ -29,7 +31,8 @@ const parseLocalDate = (dateStr: string): Date | null => {
 export const OwnerUpcomingBookings: React.FC<OwnerUpcomingBookingsProps> = ({
   bookings,
   onViewSlip,
-  onOpenAllBookings
+  onOpenAllBookings,
+  onSend24hReminderNow
 }) => {
   const now = new Date();
   const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -221,9 +224,57 @@ export const OwnerUpcomingBookings: React.FC<OwnerUpcomingBookingsProps> = ({
 
                       <div className="flex items-start gap-1.5">
                         <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                        <span className="line-clamp-2" title={b.location}>
-                          {b.location}
-                        </span>
+                        <div className="min-w-0">
+                          <span className="line-clamp-2" title={b.location}>
+                            {b.location}
+                          </span>
+                          {b.exactLocation && (
+                            <span className="block text-[11px] text-amber-300 font-medium mt-0.5">
+                              Exact: {b.exactLocation}
+                            </span>
+                          )}
+                          {b.locationMapUrl && (
+                            <a
+                              href={b.locationMapUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 text-[10px] font-bold text-cyan-300 hover:text-cyan-200 underline mt-0.5"
+                            >
+                              <MapPin className="w-3 h-3" />
+                              <span>Open GPS Map Pin</span>
+                            </a>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* 24h Automated WhatsApp Reminder Status */}
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        {b.reminder24hSentAt ? (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-950/60 border border-emerald-700/60 text-emerald-300 text-[10px] font-bold">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+                            <span>
+                              {b.reminder24hStatus === 'sent'
+                                ? '24h WhatsApp Reminder Sent ✓'
+                                : '24h Reminder Logged ✓'}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-950/50 border border-cyan-700/50 text-cyan-300 text-[10px] font-semibold">
+                            <Bell className="w-3 h-3 text-cyan-400" />
+                            <span>24h Auto-Reminder Scheduled</span>
+                          </span>
+                        )}
+
+                        {onSend24hReminderNow && (
+                          <button
+                            type="button"
+                            onClick={() => onSend24hReminderNow(b)}
+                            className="px-2 py-0.5 rounded-md bg-neutral-800 hover:bg-neutral-700 text-amber-300 border border-neutral-700 text-[10px] font-bold cursor-pointer"
+                            title="Send 24h WhatsApp Reminder Now"
+                          >
+                            {b.reminder24hSentAt ? 'Resend' : 'Send Now'}
+                          </button>
+                        )}
                       </div>
 
                       <div className="p-2 rounded-lg bg-neutral-950 border border-neutral-800/80 text-[11px]">

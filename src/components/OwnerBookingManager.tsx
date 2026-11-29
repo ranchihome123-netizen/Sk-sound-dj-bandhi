@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
-import { Booking, EventType, BusinessConfig, CustomerNotification } from '../types';
+import { Booking, BookingItem, DJRatePlan, EventType, BusinessConfig, CustomerNotification } from '../types';
 import { 
   Calendar, 
   MapPin, 
   Phone, 
   Trash2, 
   Plus, 
+  Minus,
   FileText, 
   QrCode, 
   Search, 
@@ -28,10 +29,12 @@ interface OwnerBookingManagerProps {
   rewardPercent?: number;
   onUpdateBusinessName?: (newName: string) => void;
   bookings: Booking[];
+  ratePlans?: DJRatePlan[];
   onAddBookingToList: (booking: Booking) => void;
   onDeleteBookingFromList: (bookingId: string) => void;
   onUpdateBookingStatus: (bookingId: string, status: Booking['status']) => void;
   onUpdateBookingPrice?: (bookingId: string, newTotal: number, newPaid?: number) => void;
+  onEditBookingDetails?: (updatedBooking: Booking) => void;
   onApproveUtrPayment?: (bookingId: string) => void;
   onMarkEditReviewed?: (bookingId: string) => void;
   lastWhatsappDispatch?: CustomerNotification | null;
@@ -46,10 +49,12 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
   rewardPercent = 5,
   onUpdateBusinessName,
   bookings,
+  ratePlans = [],
   onAddBookingToList,
   onDeleteBookingFromList,
   onUpdateBookingStatus,
   onUpdateBookingPrice,
+  onEditBookingDetails,
   onApproveUtrPayment,
   onMarkEditReviewed,
   lastWhatsappDispatch = null,
@@ -76,6 +81,25 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
   // Touch Calendar for Owner manual add
   const [calendarOpen, setCalendarOpen] = useState(false);
 
+  // Full Edit Booking Modal state for Owner
+  const [editModalBooking, setEditModalBooking] = useState<Booking | null>(null);
+  const [editName, setEditName] = useState('');
+  const [editPhone, setEditPhone] = useState('');
+  const [editDate, setEditDate] = useState('');
+  const [editEndDate, setEditEndDate] = useState('');
+  const [editTotalDays, setEditTotalDays] = useState<number>(1);
+  const [editEventType, setEditEventType] = useState<EventType>('wedding');
+  const [editLocation, setEditLocation] = useState('');
+  const [editExactLocation, setEditExactLocation] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editItemsText, setEditItemsText] = useState('');
+  const [editItemQuantities, setEditItemQuantities] = useState<Record<string, number>>({});
+  const [editTotalAmount, setEditTotalAmount] = useState<number>(0);
+  const [editPaidAmount, setEditPaidAmount] = useState<number>(0);
+  const [editPaymentMode, setEditPaymentMode] = useState<'UPI' | 'Cash'>('UPI');
+  const [editStatus, setEditStatus] = useState<Booking['status']>('pending_payment');
+  const [editCalendarOpen, setEditCalendarOpen] = useState(false);
+
   // Manual Add State (Adding offline/phone booking to list)
   const [custName, setCustName] = useState('');
   const [custPhone, setCustPhone] = useState('');
@@ -83,7 +107,7 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
   const [eventEndDate, setEventEndDate] = useState('');
   const [totalDays, setTotalDays] = useState<number>(1);
   const [eventType, setEventType] = useState<EventType>('wedding');
-  const [location, setLocation] = useState('Bandhi, Khorimahuwa, Rajdhanwar');
+  const [location, setLocation] = useState('');
   const [totalAmount, setTotalAmount] = useState<number>(20000);
   const [paidAmount, setPaidAmount] = useState<number>(5000);
   const [notes, setNotes] = useState('');
@@ -156,6 +180,90 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
     }
     setOwnerFeedback(`रेट ₹${inputPriceTotal.toLocaleString('en-IN')} सफलतापूर्वक दर्ज हो गया! कस्टमर के पोर्टल पर अब पेमेंट के लिए यह राशि दिखने लगेगी।`);
     setPriceModalBooking(null);
+  };
+
+  // Open Full Edit Modal for any booking (Owner side)
+  const handleOpenEditBookingModal = (booking: Booking) => {
+    setEditModalBooking(booking);
+    setEditName(booking.customerName || '');
+    setEditPhone(booking.customerPhone || '');
+    setEditDate(booking.eventDate || '');
+    setEditEndDate(booking.eventEndDate || booking.eventDate || '');
+    setEditTotalDays(booking.totalDays || 1);
+    setEditEventType(booking.eventType);
+    setEditLocation(booking.location || '');
+    setEditExactLocation(booking.exactLocation || '');
+    setEditNotes(booking.specialNotes || '');
+    setEditItemsText(booking.requirementItemsText || '');
+    const qtyMap: Record<string, number> = {};
+    (booking.selectedItems || []).forEach((it) => {
+      qtyMap[it.id] = it.qty;
+    });
+    setEditItemQuantities(qtyMap);
+    setEditTotalAmount(booking.totalAmount || 0);
+    setEditPaidAmount(booking.advancePaid || 0);
+    setEditPaymentMode(booking.paymentMode || 'UPI');
+    setEditStatus(booking.status);
+  };
+
+  const editDaysFactor = Math.max(1, editTotalDays || 1);
+  const editSelectedItems: BookingItem[] = ratePlans
+    .filter((p) => (editItemQuantities[p.id] || 0) > 0)
+    .map((p) => {
+      const qty = editItemQuantities[p.id] || 0;
+      const unitLabel = p.unitLabel || p.durationLabel || 'Per Day';
+      return {
+        id: p.id,
+        name: p.nameEn || p.nameHi,
+        qty,
+        unitPrice: p.price,
+        unitLabel,
+        subtotal: p.price * qty * editDaysFactor
+      };
+    });
+
+  const editSelectedItemsSubtotal = editSelectedItems.reduce((sum, it) => sum + it.subtotal, 0);
+
+  const handleSaveOwnerEditModal = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editModalBooking || !onEditBookingDetails) return;
+    if (!editName.trim() || !editPhone.trim() || !editDate) {
+      setOwnerFeedback('कृपया कस्टमर नाम, मोबाइल नंबर और तारीख भरें।');
+      return;
+    }
+
+    const safeTotal = Math.max(0, Math.round(editTotalAmount || 0));
+    const safePaid = Math.max(0, Math.min(safeTotal, Math.round(editPaidAmount || 0)));
+    const nextBalance = Math.max(0, safeTotal - safePaid);
+    const itemsToSave =
+      editSelectedItems.length > 0
+        ? editSelectedItems
+        : editModalBooking.selectedItems;
+
+    const updatedBooking: Booking = {
+      ...editModalBooking,
+      customerName: editName.trim(),
+      customerPhone: editPhone.trim(),
+      eventDate: editDate,
+      eventEndDate: editEndDate || editDate,
+      totalDays: editTotalDays || 1,
+      eventType: editEventType,
+      location: editLocation.trim(),
+      exactLocation: editExactLocation.trim() || undefined,
+      selectedItems: itemsToSave && itemsToSave.length > 0 ? itemsToSave : undefined,
+      requirementItemsText: editItemsText.trim() || undefined,
+      specialNotes: editNotes.trim(),
+      totalAmount: safeTotal,
+      advancePaid: safePaid,
+      balanceDue: nextBalance,
+      paymentMode: editPaymentMode,
+      status: editStatus,
+      ownerEditReviewed: true
+    };
+
+    onEditBookingDetails(updatedBooking);
+    setEditModalBooking(null);
+    setOwnerFeedback(`बुकिंग ${updatedBooking.bookingNumber} सफलतापूर्वक एडिट हो गई!`);
   };
 
   // Filter Bookings
@@ -306,14 +414,29 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
           </div>
         )}
 
-        {/* WhatsApp Dispatch Alert When Booking Confirmed or Cancelled */}
+        {/* Automatic WhatsApp Dispatch Status Banner When Booking Created, Confirmed or Cancelled */}
         {lastWhatsappDispatch && (
           <div className="p-4 rounded-xl bg-emerald-950/45 border border-emerald-600/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-start gap-2.5 text-xs">
               <MessageSquare className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
               <div>
-                <div className="font-bold text-emerald-300">
-                  {lastWhatsappDispatch.title} · +91 {lastWhatsappDispatch.customerPhone}
+                <div className="font-bold text-emerald-300 flex flex-wrap items-center gap-2">
+                  <span>{lastWhatsappDispatch.title} · +91 {lastWhatsappDispatch.customerPhone}</span>
+                  {lastWhatsappDispatch.deliveryStatus === 'sent' && (
+                    <span className="px-2 py-0.5 rounded bg-emerald-500 text-black text-[10px] font-extrabold">
+                      Auto-Sent on WhatsApp ✓
+                    </span>
+                  )}
+                  {lastWhatsappDispatch.deliveryStatus === 'sending' && (
+                    <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-bold">
+                      Sending Automatically...
+                    </span>
+                  )}
+                  {lastWhatsappDispatch.deliveryStatus === 'not_configured' && (
+                    <span className="px-2 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[10px] font-bold">
+                      WhatsApp API Key Not Set in Secrets
+                    </span>
+                  )}
                 </div>
                 <div className="text-neutral-300 whitespace-pre-line mt-1 leading-relaxed">
                   {lastWhatsappDispatch.message}
@@ -321,15 +444,6 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
-              <a
-                href={lastWhatsappDispatch.whatsappUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-3 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-black font-bold text-xs flex items-center gap-1.5"
-              >
-                <MessageSquare className="w-3.5 h-3.5" />
-                <span>Send on WhatsApp</span>
-              </a>
               {onDismissWhatsappDispatch && (
                 <button
                   type="button"
@@ -556,9 +670,30 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
                         <Phone className="w-3 h-3 text-emerald-400" />
                         <span>+91 {b.customerPhone}</span>
                       </a>
-                      <div className="text-[10px] text-neutral-400 max-w-[160px] truncate mt-0.5" title={b.location}>
+                      <div className="text-[10px] text-neutral-400 max-w-[180px] truncate mt-0.5" title={b.location}>
                         {b.location}
                       </div>
+                      {b.exactLocation && (
+                        <div className="text-[10px] text-amber-300 max-w-[180px] truncate" title={b.exactLocation}>
+                          Exact: {b.exactLocation}
+                        </div>
+                      )}
+                      {b.locationMapUrl && (
+                        <a
+                          href={b.locationMapUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 text-[10px] font-bold text-cyan-300 hover:text-cyan-200 underline mt-0.5"
+                        >
+                          <MapPin className="w-2.5 h-2.5" />
+                          <span>Map Pin</span>
+                        </a>
+                      )}
+                      {b.reminder24hSentAt && (
+                        <div className="text-[9px] text-emerald-400 font-semibold mt-0.5">
+                          24h Reminder ✓
+                        </div>
+                      )}
                     </td>
 
                     {/* Event / Items / Photo Slip */}
@@ -716,6 +851,18 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
                           <span>{b.totalAmount === 0 ? 'रेट डालें' : 'रेट बदलें'}</span>
                         </button>
 
+                        {onEditBookingDetails && (
+                          <button
+                            type="button"
+                            onClick={() => handleOpenEditBookingModal(b)}
+                            className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
+                            title="Edit Full Booking Details"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                            <span>Edit</span>
+                          </button>
+                        )}
+
                         <button
                           onClick={() => onViewSlip(b)}
                           className="p-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-amber-400 border border-neutral-700 transition-colors cursor-pointer"
@@ -811,6 +958,25 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
                       : ''}{' '}
                     ({priceModalBooking.totalDays || 1} दिन)
                   </span>
+                </div>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="text-neutral-400">Location:</span>
+                  <div className="text-right text-neutral-200">
+                    <div>{priceModalBooking.location}</div>
+                    {priceModalBooking.exactLocation && (
+                      <div className="text-amber-300 font-semibold">Exact: {priceModalBooking.exactLocation}</div>
+                    )}
+                    {priceModalBooking.locationMapUrl && (
+                      <a
+                        href={priceModalBooking.locationMapUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-cyan-300 underline text-[11px]"
+                      >
+                        Open GPS Map Pin
+                      </a>
+                    )}
+                  </div>
                 </div>
                 {priceModalBooking.requirementItemsText && (
                   <div className="border-t border-neutral-800 pt-1.5 text-neutral-300">
@@ -996,6 +1162,7 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
                     required
                     value={location}
                     onChange={(e) => setLocation(e.target.value)}
+                    placeholder="Village / Ward / Venue"
                     className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
                   />
                 </div>
@@ -1101,6 +1268,317 @@ export const OwnerBookingManager: React.FC<OwnerBookingManagerProps> = ({
           </div>
         </div>
       )}
+
+      {/* FULL EDIT BOOKING MODAL FOR OWNER */}
+      {editModalBooking && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-sm">
+          <div className="relative w-full max-w-2xl max-h-[92dvh] flex flex-col bg-neutral-900 border border-amber-500/50 rounded-2xl shadow-2xl overflow-hidden">
+            <div className="px-5 py-3.5 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Edit3 className="w-5 h-5 text-amber-400 shrink-0" />
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
+                    बुकिंग एडिट करें • {editModalBooking.bookingNumber}
+                  </h3>
+                  <p className="text-[11px] text-neutral-400 truncate">
+                    Owner Edit · नाम, तारीख, पता, सामान, रेट व स्टेटस बदलें
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditModalBooking(null)}
+                className="p-2 rounded-xl bg-neutral-800 hover:bg-rose-600/80 text-neutral-200 hover:text-white border border-neutral-700 cursor-pointer shrink-0"
+                aria-label="Close Edit Modal"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveOwnerEditModal} className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Customer Name *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editName}
+                    onChange={(e) => setEditName(e.target.value)}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Mobile Number *
+                  </label>
+                  <input
+                    type="tel"
+                    required
+                    value={editPhone}
+                    onChange={(e) => setEditPhone(e.target.value)}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-amber-300 mb-1">
+                    Event Dates (कब से कब तक) *
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setEditCalendarOpen(true)}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-amber-500/60 rounded-lg text-left text-xs text-white flex items-center justify-between cursor-pointer"
+                  >
+                    <span>
+                      {editDate
+                        ? `${editDate}${editEndDate && editEndDate !== editDate ? ` → ${editEndDate}` : ''} (${editTotalDays} दिन)`
+                        : 'तारीख चुनें'}
+                    </span>
+                    <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
+                  </button>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Event Type *
+                  </label>
+                  <select
+                    value={editEventType}
+                    onChange={(e) => setEditEventType(e.target.value as EventType)}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="wedding">Wedding</option>
+                    <option value="party">Party</option>
+                    <option value="birthday">Birthday (Only Night)</option>
+                    <option value="custom_items">Custom Box & Lighting</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Village / Town Address *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={editLocation}
+                    onChange={(e) => setEditLocation(e.target.value)}
+                    placeholder="Village / Ward / Venue"
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Exact Landmark / GPS Info
+                  </label>
+                  <input
+                    type="text"
+                    value={editExactLocation}
+                    onChange={(e) => setEditExactLocation(e.target.value)}
+                    placeholder="Landmark / House / Temple"
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              {ratePlans.length > 0 && (
+                <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-bold text-amber-300">
+                      सामान (Items & Qty) — कुल दिन: {editTotalDays}
+                    </span>
+                    {editSelectedItems.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setEditTotalAmount(editSelectedItemsSubtotal)}
+                        className="px-2.5 py-1 rounded-lg bg-amber-400/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-400/40 text-[11px] font-bold cursor-pointer transition-colors"
+                      >
+                        Sync Items Total (₹{editSelectedItemsSubtotal.toLocaleString('en-IN')})
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
+                    {ratePlans.map((plan) => {
+                      const q = editItemQuantities[plan.id] || 0;
+                      return (
+                        <div
+                          key={plan.id}
+                          className={`px-2.5 py-1.5 rounded-lg border flex items-center justify-between gap-2 text-xs ${
+                            q > 0
+                              ? 'bg-amber-950/30 border-amber-500/50 text-white'
+                              : 'bg-neutral-900 border-neutral-800 text-neutral-300'
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="font-semibold truncate">{plan.nameEn || plan.nameHi}</div>
+                            <div className="text-[10px] font-mono text-amber-300">
+                              ₹{plan.price.toLocaleString('en-IN')} / {plan.unitLabel || plan.durationLabel}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditItemQuantities((prev) => ({
+                                  ...prev,
+                                  [plan.id]: Math.max(0, (prev[plan.id] || 0) - 1)
+                                }))
+                              }
+                              className="w-6 h-6 rounded bg-neutral-800 hover:bg-neutral-700 text-white flex items-center justify-center cursor-pointer"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-5 text-center font-mono font-bold text-xs">{q}</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditItemQuantities((prev) => ({
+                                  ...prev,
+                                  [plan.id]: (prev[plan.id] || 0) + 1
+                                }))
+                              }
+                              className="w-6 h-6 rounded bg-amber-400 hover:bg-amber-300 text-black flex items-center justify-center cursor-pointer"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Custom Items / Slip Summary
+                  </label>
+                  <input
+                    type="text"
+                    value={editItemsText}
+                    onChange={(e) => setEditItemsText(e.target.value)}
+                    placeholder="Optional items description"
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Special Notes
+                  </label>
+                  <input
+                    type="text"
+                    value={editNotes}
+                    onChange={(e) => setEditNotes(e.target.value)}
+                    placeholder="Timing, generator, stage notes..."
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Total Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editTotalAmount}
+                    onChange={(e) => setEditTotalAmount(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-amber-400/70 rounded-lg text-sm font-mono font-bold text-amber-300 focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Paid Amount (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={editPaidAmount}
+                    onChange={(e) => setEditPaidAmount(Number(e.target.value))}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm font-mono font-bold text-emerald-400 focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Payment Mode
+                  </label>
+                  <select
+                    value={editPaymentMode}
+                    onChange={(e) => setEditPaymentMode(e.target.value as 'UPI' | 'Cash')}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="UPI">UPI</option>
+                    <option value="Cash">Cash</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-300 mb-1">
+                    Status
+                  </label>
+                  <select
+                    value={editStatus}
+                    onChange={(e) => setEditStatus(e.target.value as Booking['status'])}
+                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-lg text-sm text-white focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="quote_pending">Rate Pending</option>
+                    <option value="pending_payment">Payment Pending</option>
+                    <option value="utr_submitted">UTR Submitted</option>
+                    <option value="confirmed">Confirmed</option>
+                    <option value="completed">Completed</option>
+                    <option value="cancelled">Cancelled</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-neutral-950 border border-neutral-800 flex items-center justify-between text-xs">
+                <span className="text-neutral-400">Updated Balance Due:</span>
+                <span className="font-mono font-extrabold text-amber-300 tabular-nums">
+                  ₹{Math.max(0, (editTotalAmount || 0) - (editPaidAmount || 0)).toLocaleString('en-IN')}
+                </span>
+              </div>
+
+              <div className="pt-2 flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setEditModalBooking(null)}
+                  className="flex-1 py-2.5 px-4 bg-neutral-800 hover:bg-neutral-700 text-neutral-200 font-bold text-xs rounded-xl cursor-pointer"
+                >
+                  Cancel / बंद करें
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-2.5 px-4 bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs rounded-xl cursor-pointer shadow flex items-center justify-center gap-1.5"
+                >
+                  <CheckCircle className="w-4 h-4" />
+                  <span>Save Changes / सेव करें</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Touch Calendar Modal for Owner Full Edit */}
+      <DateRangeCalendarModal
+        isOpen={editCalendarOpen}
+        onClose={() => setEditCalendarOpen(false)}
+        startDate={editDate}
+        endDate={editEndDate}
+        onSelectRange={(start, end, days) => {
+          setEditDate(start);
+          setEditEndDate(end);
+          setEditTotalDays(days);
+        }}
+      />
 
     </section>
   );

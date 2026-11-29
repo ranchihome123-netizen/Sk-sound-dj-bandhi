@@ -14,7 +14,8 @@ import {
   Gift,
   CheckCircle,
   XCircle,
-  CheckCheck
+  CheckCheck,
+  Clock
 } from 'lucide-react';
 import { AuthSession, BusinessConfig, CustomerNotification } from '../types';
 import { PWAInstallButton } from './PWAInstallButton';
@@ -52,7 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   const isLight = theme === 'light';
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
-  const [notifFilter, setNotifFilter] = useState<'all' | 'offer_broadcast' | 'booking_success' | 'booking_cancelled'>('all');
+  const [notifFilter, setNotifFilter] = useState<'all' | 'offer_broadcast' | 'booking_success' | 'event_reminder_24h' | 'booking_cancelled'>('all');
   const notifRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -236,10 +237,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                       <Bell className="w-4 h-4 text-amber-400" />
                       <div>
                         <div className="text-xs font-bold text-white">
-                          WhatsApp Notifications
+                          Booking & Offer Messages
                         </div>
                         <div className="text-[10px] text-slate-400">
-                          Offer · Booking Confirm · Cancel Alerts
+                          Auto-Send to Mobile WhatsApp · Alerts
                         </div>
                       </div>
                     </div>
@@ -272,6 +273,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                       { key: 'all', label: `All (${notifications.length})` },
                       { key: 'offer_broadcast', label: 'Offer' },
                       { key: 'booking_success', label: 'Confirm' },
+                      { key: 'event_reminder_24h', label: '24h Reminder' },
                       { key: 'booking_cancelled', label: 'Cancelled' }
                     ].map((tab) => (
                       <button
@@ -310,6 +312,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                           className={`p-3 rounded-xl border text-xs space-y-2 transition-colors ${
                             n.type === 'booking_cancelled'
                               ? 'bg-rose-950/25 border-rose-800/60'
+                              : n.type === 'event_reminder_24h'
+                              ? 'bg-cyan-950/25 border-cyan-700/60'
                               : n.type === 'offer_broadcast'
                               ? 'bg-amber-950/25 border-amber-600/40'
                               : 'bg-emerald-950/25 border-emerald-800/60'
@@ -319,6 +323,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                             <div className="flex items-center gap-1.5 font-bold">
                               {n.type === 'booking_cancelled' ? (
                                 <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                              ) : n.type === 'event_reminder_24h' ? (
+                                <Clock className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
                               ) : n.type === 'offer_broadcast' ? (
                                 <Gift className="w-3.5 h-3.5 text-amber-400 shrink-0" />
                               ) : (
@@ -328,6 +334,8 @@ export const Navbar: React.FC<NavbarProps> = ({
                                 className={
                                   n.type === 'booking_cancelled'
                                     ? 'text-rose-300'
+                                    : n.type === 'event_reminder_24h'
+                                    ? 'text-cyan-300'
                                     : n.type === 'offer_broadcast'
                                     ? 'text-amber-300'
                                     : 'text-emerald-300'
@@ -354,25 +362,31 @@ export const Navbar: React.FC<NavbarProps> = ({
                             {n.message}
                           </p>
 
-                          <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/5">
+                          <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-white/5">
                             <span className="text-[10px] font-mono text-slate-400">
                               +91 {n.customerPhone}
                             </span>
 
-                            <a
-                              href={n.whatsappUrl}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              onClick={() => {
-                                if (!n.read && onMarkNotificationRead) {
-                                  onMarkNotificationRead(n.id);
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-[11px] font-bold inline-flex items-center gap-1 shadow"
-                            >
-                              <MessageSquare className="w-3 h-3" />
-                              <span>WhatsApp पर खोलें</span>
-                            </a>
+                            {n.deliveryStatus === 'sent' ? (
+                              <span className="px-2 py-0.5 rounded-md bg-emerald-950/70 border border-emerald-700/60 text-emerald-300 text-[10px] font-bold inline-flex items-center gap-1">
+                                <CheckCircle className="w-3 h-3 text-emerald-400" />
+                                <span>WhatsApp पर भेजा गया</span>
+                              </span>
+                            ) : n.deliveryStatus === 'sending' ? (
+                              <span className="px-2 py-0.5 rounded-md bg-amber-950/60 border border-amber-700/50 text-amber-300 text-[10px] font-semibold">
+                                WhatsApp पर भेजा जा रहा है...
+                              </span>
+                            ) : n.deliveryStatus === 'not_configured' ? (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 text-[10px] font-semibold">
+                                {authSession?.role === 'owner'
+                                  ? 'Auto-WhatsApp API Setup Pending'
+                                  : 'मैसेज सेव (+91 ' + n.customerPhone + ')'}
+                              </span>
+                            ) : (
+                              <span className="px-2 py-0.5 rounded-md bg-slate-800/80 border border-slate-700 text-slate-300 text-[10px] font-semibold">
+                                अलर्ट सेव (+91 {n.customerPhone})
+                              </span>
+                            )}
                           </div>
                         </div>
                       ))

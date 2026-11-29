@@ -227,9 +227,12 @@ export async function downloadBookingSlipPng({
   ctx.font = '600 15px monospace';
   ctx.fillText(`Mobile: +91 ${booking.customerPhone}`, padding, y + 52);
 
+  const combinedLocation = booking.exactLocation
+    ? `${booking.location} (${booking.exactLocation})`
+    : booking.location;
   ctx.fillStyle = textMuted;
   ctx.font = '500 15px sans-serif';
-  const locLines = wrapLines(ctx, `Location: ${booking.location}`, contentWidth * 0.48);
+  const locLines = wrapLines(ctx, `Location: ${combinedLocation}`, contentWidth * 0.48);
   locLines.slice(0, 2).forEach((ln, idx) => {
     ctx.fillText(ln, padding, y + 76 + idx * 20);
   });

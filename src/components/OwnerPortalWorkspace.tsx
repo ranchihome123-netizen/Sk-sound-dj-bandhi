@@ -62,12 +62,14 @@ interface OwnerPortalWorkspaceProps {
   onDeleteBookingFromList: (bookingId: string) => void;
   onUpdateBookingStatus: (bookingId: string, status: Booking['status']) => void;
   onUpdateBookingPrice: (bookingId: string, newTotal: number, newPaid?: number) => void;
+  onEditBookingDetails: (updatedBooking: Booking) => void;
   onApproveUtrPayment: (bookingId: string) => void;
   onMarkEditReviewed: (bookingId: string) => void;
   onDismissWhatsappDispatch: () => void;
   onViewSlip: (booking: Booking) => void;
   onOpenUPIForBooking: (booking: Booking, amount: number) => void;
   onOpenUPI: (amount?: number, note?: string) => void;
+  onSend24hReminderNow?: (booking: Booking) => void;
   onAddDiscountCode: (newCode: DiscountCode) => void;
   onToggleDiscountCode: (id: string) => void;
   onDeleteDiscountCode: (id: string) => void;
@@ -111,12 +113,14 @@ export const OwnerPortalWorkspace: React.FC<OwnerPortalWorkspaceProps> = ({
   onDeleteBookingFromList,
   onUpdateBookingStatus,
   onUpdateBookingPrice,
+  onEditBookingDetails,
   onApproveUtrPayment,
   onMarkEditReviewed,
   onDismissWhatsappDispatch,
   onViewSlip,
   onOpenUPIForBooking,
   onOpenUPI,
+  onSend24hReminderNow,
   onAddDiscountCode,
   onToggleDiscountCode,
   onDeleteDiscountCode,
@@ -394,6 +398,7 @@ export const OwnerPortalWorkspace: React.FC<OwnerPortalWorkspaceProps> = ({
               bookings={bookings}
               onViewSlip={onViewSlip}
               onOpenAllBookings={() => handleOpenCard('bookings')}
+              onSend24hReminderNow={onSend24hReminderNow}
             />
           )}
 
@@ -429,10 +434,12 @@ export const OwnerPortalWorkspace: React.FC<OwnerPortalWorkspaceProps> = ({
               rewardPercent={activeRewardPercent}
               onUpdateBusinessName={onUpdateBusinessName}
               bookings={bookings}
+              ratePlans={ratePlans}
               onAddBookingToList={onAddBookingToList}
               onDeleteBookingFromList={onDeleteBookingFromList}
               onUpdateBookingStatus={onUpdateBookingStatus}
               onUpdateBookingPrice={onUpdateBookingPrice}
+              onEditBookingDetails={onEditBookingDetails}
               onApproveUtrPayment={onApproveUtrPayment}
               onMarkEditReviewed={onMarkEditReviewed}
               lastWhatsappDispatch={lastOwnerWhatsappNotice}

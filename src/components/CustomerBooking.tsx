@@ -27,7 +27,15 @@ import {
   Lightbulb,
   Utensils,
   Armchair,
-  Shirt
+  Shirt,
+  User,
+  Phone,
+  Check,
+  ChevronRight,
+  Navigation,
+  ArrowLeft,
+  ArrowRight,
+  ExternalLink
 } from 'lucide-react';
 import { RATE_PLAN_IMAGES } from '../data/initialData';
 import { parseVoiceBookingCommand } from '../utils/voiceBookingParser';
@@ -62,6 +70,8 @@ interface CustomerBookingProps {
   preselectedCouponCode?: string;
   openPaperSlipNonce?: number;
   showLedger?: boolean;
+  initialStep?: 1 | 2 | 3;
+  onCloseLedger?: () => void;
   onOpenModal?: () => void;
   onCloseModal?: () => void;
   onStartEditBooking?: (booking: Booking) => void;
@@ -90,6 +100,8 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
   preselectedCouponCode = '',
   openPaperSlipNonce = 0,
   showLedger = true,
+  initialStep = 1,
+  onCloseLedger,
   onOpenModal,
   onCloseModal,
   onStartEditBooking,
@@ -123,7 +135,12 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
   const [eventEndDate, setEventEndDate] = useState('');
   const [totalDays, setTotalDays] = useState<number>(1);
   const [eventType, setEventType] = useState<EventType>('custom_items');
-  const [location, setLocation] = useState('Bandhi, Khorimahuwa, Rajdhanwar');
+  const [location, setLocation] = useState('');
+  const [exactLocation, setExactLocation] = useState('');
+  const [locationCoords, setLocationCoords] = useState<{ lat: number; lng: number } | undefined>(undefined);
+  const [locationMapUrl, setLocationMapUrl] = useState('');
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsError, setGpsError] = useState('');
   const [specialNotes, setSpecialNotes] = useState('');
 
   // Payment Mode, Discount Code & Reward Wallet state
@@ -138,10 +155,8 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     used: number;
   } | null>(null);
 
-  // Pcs quantities map: planId -> qty
-  const [itemQuantities, setItemQuantities] = useState<Record<string, number>>({
-    rate_box_setup: 1
-  });
+  // Pcs quantities map: planId -> qty (Starts empty — no auto-selected items)
+  const [itemQuantities, setItemQuantities] = useState<Record<string, number>>({});
 
   // Requirement Photo / Copy list state
   const [requirementPhoto, setRequirementPhoto] = useState<string>('');
@@ -149,6 +164,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const paperSlipSectionRef = useRef<HTMLDivElement>(null);
   const formBodyRef = useRef<HTMLDivElement>(null);
+  const [currentStep, setCurrentStep] = useState<1 | 2 | 3>(1);
 
   // Voice Mic state
   const [isListening, setIsListening] = useState(false);
@@ -212,6 +228,12 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
         setCalendarModalOpen(false);
         return;
       }
+      if (modalVisible && currentStep > 1) {
+        e.preventDefault();
+        setFormError('');
+        setCurrentStep((prev) => (prev === 3 ? 2 : 1));
+        return;
+      }
       if (internalModalOpen) {
         e.preventDefault();
         closeBookingPopup();
@@ -219,7 +241,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     };
     window.addEventListener('sk-close-child-modal', handleBackClose);
     return () => window.removeEventListener('sk-close-child-modal', handleBackClose);
-  }, [viewingPhotoUrl, calendarModalOpen, internalModalOpen]);
+  }, [viewingPhotoUrl, calendarModalOpen, internalModalOpen, modalVisible, currentStep]);
 
   const resetFormToBlank = () => {
     setCustomerName(currentUserName || '');
@@ -228,23 +250,30 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     setEventEndDate('');
     setTotalDays(1);
     setEventType('custom_items');
-    setLocation('Bandhi, Khorimahuwa, Rajdhanwar');
+    setLocation('');
+    setExactLocation('');
+    setLocationCoords(undefined);
+    setLocationMapUrl('');
+    setGpsLoading(false);
+    setGpsError('');
     setSpecialNotes('');
     setPaymentMode('UPI');
     setDiscountCodeInput('');
     setAppliedDiscountCode('');
     setDiscountError('');
     setApplyReward(true);
-    setItemQuantities({ rate_box_setup: 1 });
+    setItemQuantities({});
     setRequirementPhoto('');
     setRequirementItemsText('');
     setFormError('');
+    setCurrentStep(1);
   };
 
   // Apply external preselected plan or coupon when big modal opens
   useEffect(() => {
     if (!isModalOpen || editingBooking) return;
 
+    setCurrentStep(1);
     if (preselectedPlan) {
       if (preselectedPlan.isOwnerQuoted) {
         if (preselectedPlan.id === 'rate_wedding') setEventType('wedding');
@@ -269,12 +298,12 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
   }, [isModalOpen, preselectedPlan, preselectedCouponCode, editingBooking, categories]);
 
   useEffect(() => {
-    if (openPaperSlipNonce > 0 && modalVisible) {
+    if (openPaperSlipNonce > 0 && modalVisible && currentStep === 2) {
       setTimeout(() => {
         paperSlipSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 120);
     }
-  }, [openPaperSlipNonce, modalVisible]);
+  }, [openPaperSlipNonce, modalVisible, currentStep]);
 
   // Pre-fill form whenever editingBooking is selected
   useEffect(() => {
@@ -282,6 +311,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     setFormError('');
     setEditSavedBanner(null);
     setRewardBanner(null);
+    setCurrentStep(initialStep);
     setCustomerName(editingBooking.customerName);
     setCustomerPhone(editingBooking.customerPhone);
     setEventDate(editingBooking.eventDate);
@@ -289,6 +319,10 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     setTotalDays(editingBooking.totalDays || 1);
     setEventType(editingBooking.eventType);
     setLocation(editingBooking.location);
+    setExactLocation(editingBooking.exactLocation || '');
+    setLocationCoords(editingBooking.locationCoords);
+    setLocationMapUrl(editingBooking.locationMapUrl || '');
+    setGpsError('');
     setSpecialNotes(editingBooking.specialNotes || '');
     setPaymentMode(editingBooking.paymentMode || 'UPI');
     setDiscountCodeInput(editingBooking.discountCode || '');
@@ -310,7 +344,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
       });
     }
     setItemQuantities(nextQtyMap);
-  }, [editingBooking]);
+  }, [editingBooking, initialStep]);
 
   // Filter equipment plans across all categories (DJ, Light, Utensils, Table-Chair, Clothes, Custom)
   const equipmentPlans = ratePlans.filter(
@@ -613,17 +647,40 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
     formBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setFormError('');
+  const handleCaptureExactGpsLocation = () => {
+    setGpsError('');
+    if (!navigator.geolocation) {
+      setGpsError('इस ब्राउज़र में GPS लोकेशन सपोर्ट नहीं है — कृपया सटीक पता टाइप करें।');
+      return;
+    }
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        const mapUrl = `https://www.google.com/maps?q=${lat},${lng}`;
+        setLocationCoords({ lat, lng });
+        setLocationMapUrl(mapUrl);
+        setExactLocation((prev) => (prev.trim() ? prev : `GPS Pin (${lat}, ${lng})`));
+        setGpsLoading(false);
+      },
+      () => {
+        setGpsLoading(false);
+        setGpsError('GPS अनुमति नहीं मिली या लोकेशन बंद है — कृपया सटीक पता हाथ से लिखें।');
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
+    );
+  };
 
+  const validateStep1 = (): boolean => {
+    setFormError('');
     if (!customerName.trim() || !customerPhone.trim() || !eventDate || !location.trim()) {
       showFormErrorAndScroll(
         !eventDate
           ? 'कृपया कैलेंडर बटन दबाकर कार्यक्रम की तारीख (Event Date) चुनें।'
           : 'कृपया नाम, मोबाइल नंबर, पता और तारीख (कब से कब तक) भरें।'
       );
-      return;
+      return false;
     }
 
     const minBookable = getMinBookableDateStr();
@@ -632,11 +689,65 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
       showFormErrorAndScroll(
         `पिछली या आज की तारीख की बुकिंग नहीं हो सकती। कृपया कल (${minBookable}) या उसके बाद की तारीख चुनें।`
       );
+      return false;
+    }
+    return true;
+  };
+
+  const validateStep2 = (): boolean => {
+    setFormError('');
+    if (!isOwnerQuotedEvent && calculatedTotal <= 0) {
+      showFormErrorAndScroll('कृपया कम से कम 1 सामान (Pcs) चुनें या कॉपी पर्ची फोटो अपलोड करें।');
+      return false;
+    }
+    return true;
+  };
+
+  const handleGoToStep = (targetStep: 1 | 2 | 3) => {
+    if (targetStep === 1) {
+      setFormError('');
+      setCurrentStep(1);
+      formBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (targetStep === 2) {
+      if (!validateStep1()) return;
+      setCurrentStep(2);
+      formBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+      return;
+    }
+    if (targetStep === 3) {
+      if (!validateStep1()) {
+        setCurrentStep(1);
+        return;
+      }
+      if (!validateStep2()) {
+        setCurrentStep(2);
+        return;
+      }
+      setCurrentStep(3);
+      formBodyRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (currentStep === 1) {
+      handleGoToStep(2);
+      return;
+    }
+    if (currentStep === 2) {
+      handleGoToStep(3);
       return;
     }
 
-    if (!isOwnerQuotedEvent && calculatedTotal <= 0) {
-      showFormErrorAndScroll('कृपया कम से कम 1 सामान (Pcs) चुनें या कॉपी पर्ची फोटो अपलोड करें।');
+    setFormError('');
+    if (!validateStep1()) {
+      setCurrentStep(1);
+      return;
+    }
+    if (!validateStep2()) {
+      setCurrentStep(2);
       return;
     }
 
@@ -646,12 +757,25 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
       ? 'night_shift'
       : 'custom_days';
 
-    // Handle Customer Editing Existing Unpaid Booking
+    // Handle Customer Editing Existing Booking (preserves any advance paid / UTR status)
     if (editingBooking) {
       if (!canCustomerEditBooking(editingBooking)) {
-        setFormError('पेमेंट हो जाने या UTR भेजने के बाद बुकिंग एडिट नहीं की जा सकती।');
+        setFormError('कैंसिल या पूरी हो चुकी बुकिंग एडिट नहीं की जा सकती।');
         return;
       }
+
+      const existingPaid = editingBooking.advancePaid || 0;
+      const nextBalanceDue = Math.max(0, finalTotal - existingPaid);
+      const preservedStatus: Booking['status'] =
+        editingBooking.status === 'utr_submitted'
+          ? 'utr_submitted'
+          : editingBooking.status === 'confirmed'
+          ? 'confirmed'
+          : existingPaid > 0
+          ? 'confirmed'
+          : isOwnerQuotedEvent
+          ? 'quote_pending'
+          : 'pending_payment';
 
       const draftUpdated: Booking = {
         ...editingBooking,
@@ -663,6 +787,9 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
         eventType,
         duration: bookingDuration,
         location: location.trim(),
+        exactLocation: exactLocation.trim() || undefined,
+        locationCoords,
+        locationMapUrl: locationMapUrl || undefined,
         selectedItems: selectedBookingItems.length > 0 ? selectedBookingItems : undefined,
         subtotalAmount: isOwnerQuotedEvent ? undefined : calculatedTotal,
         discountCode: effectiveDiscountCode,
@@ -671,10 +798,10 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
         rewardEarned: currentBookingRewardEarned,
         applyAvailableRewardOnQuote: isOwnerQuotedEvent && applyReward && rewardSummary.availableReward > 0,
         totalAmount: finalTotal,
-        advancePaid: 0,
-        balanceDue: finalTotal,
+        advancePaid: existingPaid,
+        balanceDue: nextBalanceDue,
         paymentMode,
-        status: isOwnerQuotedEvent ? 'quote_pending' : 'pending_payment',
+        status: preservedStatus,
         specialNotes: specialNotes.trim(),
         requirementPhoto: requirementPhoto || undefined,
         requirementItemsText: requirementItemsText.trim() || undefined,
@@ -716,6 +843,9 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
       eventType,
       duration: bookingDuration,
       location: location.trim(),
+      exactLocation: exactLocation.trim() || undefined,
+      locationCoords,
+      locationMapUrl: locationMapUrl || undefined,
       selectedItems: selectedBookingItems.length > 0 ? selectedBookingItems : undefined,
       subtotalAmount: isOwnerQuotedEvent ? undefined : calculatedTotal,
       discountCode: effectiveDiscountCode,
@@ -772,10 +902,63 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
 
   return (
     <>
-      {/* BOOKING MANAGEMENT TAB SECTION (Original Dark Obsidian & Gold Theme) */}
+      {/* BOOKING MANAGEMENT POPUP / INLINE SECTION */}
       {(showLedger || editSavedBanner || rewardBanner) && (
-        <section id="booking" className="py-6 bg-neutral-950 text-neutral-100">
-          <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5">
+        <div
+          className={
+            showLedger && onCloseLedger
+              ? 'fixed inset-0 z-[45] flex items-center justify-center p-2 sm:p-5 bg-black/85 backdrop-blur-sm'
+              : ''
+          }
+          onClick={showLedger && onCloseLedger ? onCloseLedger : undefined}
+        >
+          <section
+            id="booking"
+            onClick={(e) => {
+              if (showLedger && onCloseLedger) e.stopPropagation();
+            }}
+            className={
+              showLedger && onCloseLedger
+                ? 'w-full max-w-6xl max-h-[92dvh] flex flex-col rounded-3xl bg-neutral-950 text-neutral-100 border border-neutral-800 shadow-2xl overflow-hidden'
+                : 'py-4 bg-neutral-950 text-neutral-100'
+            }
+          >
+            {/* Popup Modal Header with Right-Side Close Button (When opened as My Bookings Popup) */}
+            {showLedger && onCloseLedger && (
+              <div className="px-4 sm:px-6 py-3.5 bg-neutral-900 border-b border-neutral-800 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                    <Calendar className="w-5 h-5 text-amber-400" />
+                  </div>
+                  <div className="min-w-0">
+                    <h2 className="text-base sm:text-lg font-extrabold text-white truncate">
+                      My Bookings / मेरी बुकिंग ({visibleBookings.length})
+                    </h2>
+                    <p className="text-[11px] text-neutral-400 truncate">
+                      पेमेंट, रसीद, एडिट व नई बुकिंग देखें
+                    </p>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={onCloseLedger}
+                  className="min-w-[44px] min-h-[42px] px-3 rounded-xl bg-neutral-800 hover:bg-rose-950/80 text-neutral-200 hover:text-white border border-neutral-700 hover:border-rose-600/60 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+                  aria-label="Close My Bookings"
+                >
+                  <X className="w-5 h-5" />
+                  <span className="hidden sm:inline">Close</span>
+                </button>
+              </div>
+            )}
+
+            <div
+              className={
+                showLedger && onCloseLedger
+                  ? 'flex-1 overflow-y-auto p-4 sm:p-6 space-y-5'
+                  : 'max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-5'
+              }
+            >
 
             {/* Inline Confirmation Banner After Customer Edits a Booking */}
             {editSavedBanner && (
@@ -864,7 +1047,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
                       My Bookings, Payments & Official Slips
                     </h2>
                     <p className="text-xs sm:text-sm text-neutral-400">
-                      पेमेंट से पहले एडिट करें, रसीद देखें, या नई बुकिंग के लिए बड़ा फॉर्म पॉपअप खोलें।
+                      अपनी बुकिंग एडिट करें, रसीद देखें, या नई बुकिंग के लिए बड़ा फॉर्म पॉपअप खोलें।
                     </p>
                   </div>
 
@@ -1091,7 +1274,7 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
                                       }
                                     }}
                                     className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 text-xs font-bold flex items-center gap-1 cursor-pointer transition-colors"
-                                    title="Edit Booking Before Payment"
+                                    title="Edit Booking / बुकिंग एडिट करें"
                                   >
                                     <Edit3 className="w-3.5 h-3.5" />
                                     <span>Edit</span>
@@ -1166,597 +1349,1062 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
               </>
             )}
 
-          </div>
-        </section>
+            </div>
+          </section>
+        </div>
       )}
 
-      {/* FOCUSED BOOKING DETAILS POPUP MODAL (Original Dark Obsidian & Gold Theme) */}
+      {/* 3-STEP GUIDED BOOKING DETAILS POPUP MODAL */}
       {modalVisible && (
         <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-sm"
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/85 backdrop-blur-sm"
           onClick={closeBookingPopup}
         >
           <form
             noValidate
             onSubmit={handleSubmit}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl bg-neutral-950 text-neutral-100 border border-neutral-800 shadow-2xl overflow-hidden"
+            className="w-full max-w-4xl max-h-[94dvh] sm:max-h-[92vh] flex flex-col rounded-t-3xl sm:rounded-3xl bg-neutral-950 text-neutral-100 border border-neutral-800 shadow-2xl overflow-hidden"
           >
-            {/* Minimal Modal Header */}
-            <div className="px-5 sm:px-6 py-3.5 bg-neutral-900 text-white border-b border-neutral-800 flex items-center justify-between gap-4 shrink-0">
-              <h3 className="text-base sm:text-lg font-extrabold text-amber-400">
-                {editingBooking
-                  ? `बुकिंग एडिट करें (${editingBooking.bookingNumber})`
-                  : 'बुकिंग विवरण भरें (Booking Details)'}
-              </h3>
+            {/* Compact Top Header */}
+            <div className="px-4 sm:px-6 py-3 bg-neutral-900/95 border-b border-neutral-800 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-2xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center shrink-0">
+                  {editingBooking ? (
+                    <Edit3 className="w-5 h-5 text-amber-400" />
+                  ) : (
+                    <Calendar className="w-5 h-5 text-amber-400" />
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-extrabold text-white truncate">
+                    {editingBooking
+                      ? `बुकिंग एडिट करें • ${editingBooking.bookingNumber}`
+                      : 'Booking Details • बुकिंग विवरण'}
+                  </h3>
+                  <div className="flex items-center gap-2 text-[11px] text-neutral-400 truncate tabular-nums">
+                    <span className="text-amber-300 font-semibold">Step {currentStep} of 3</span>
+                    <span>•</span>
+                    <span>
+                      {currentStep === 1
+                        ? 'नाम, तारीख व सटीक पता भरें'
+                        : currentStep === 2
+                        ? 'कैटेगरी से सामान चुनें या पर्ची डालें'
+                        : 'बुकिंग प्रीव्यू जांचकर पेमेंट करें'}
+                    </span>
+                  </div>
+                </div>
+              </div>
 
               <button
                 type="button"
                 onClick={closeBookingPopup}
-                className="p-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] rounded-xl bg-neutral-800/80 hover:bg-neutral-700 text-neutral-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                 aria-label="Close Booking Popup"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Focused Form Content */}
-            <div ref={formBodyRef} className="flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+            {/* Interactive 3-Step Guided Wizard Bar */}
+            <div className="px-4 sm:px-6 py-2 bg-neutral-900/60 border-b border-neutral-800/90 shrink-0">
+              <div className="grid grid-cols-3 gap-1.5 bg-neutral-950 p-1 rounded-xl border border-neutral-800">
+                <button
+                  type="button"
+                  onClick={() => handleGoToStep(1)}
+                  className={`min-h-[38px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    currentStep === 1
+                      ? 'bg-amber-400 text-black'
+                      : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
+                  }`}
+                >
+                  {currentStep > 1 && customerName.trim() && customerPhone.trim() && eventDate && location.trim() ? (
+                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <span className="font-mono text-[10px] opacity-80">1.</span>
+                  )}
+                  <span className="truncate">Details & Date</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleGoToStep(2)}
+                  className={`min-h-[38px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    currentStep === 2
+                      ? 'bg-amber-400 text-black'
+                      : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
+                  }`}
+                >
+                  {currentStep > 2 && (selectedBookingItems.length > 0 || isCustomPhoto) ? (
+                    <Check className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  ) : (
+                    <span className="font-mono text-[10px] opacity-80">2.</span>
+                  )}
+                  <span className="truncate">
+                    Items{selectedBookingItems.length > 0 ? ` (${selectedBookingItems.length})` : ''}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleGoToStep(3)}
+                  className={`min-h-[38px] px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    currentStep === 3
+                      ? 'bg-amber-400 text-black'
+                      : 'text-neutral-300 hover:text-white hover:bg-neutral-900'
+                  }`}
+                >
+                  <span className="font-mono text-[10px] opacity-80">3.</span>
+                  <span className="truncate">Preview & Pay</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Scrollable Body (Only Active Step Is Rendered — Zero Scroll Clutter) */}
+            <div ref={formBodyRef} className="flex-1 overflow-y-auto px-4 sm:px-6 py-5 space-y-5">
               {formError && (
-                <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-700/60 text-rose-200 text-xs font-semibold flex items-center gap-2">
+                <div className="p-3.5 rounded-2xl bg-rose-950/70 border border-rose-700/70 text-rose-200 text-xs font-semibold flex items-center gap-2.5">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
                   <span>{formError}</span>
                 </div>
               )}
 
-              {/* 01. Essential Customer & Event Fields */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-neutral-800 shadow-sm space-y-3.5">
-                <div className="text-xs font-extrabold text-amber-400 uppercase tracking-wide border-b border-neutral-800 pb-2">
-                  01. Customer & Event Details
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1">
-                      Customer Full Name *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="Full Name"
-                      className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1">
-                      Mobile Number *
-                    </label>
-                    <input
-                      type="tel"
-                      required
-                      value={customerPhone}
-                      onChange={(e) => setCustomerPhone(e.target.value)}
-                      placeholder="10-digit mobile"
-                      className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-sm font-mono text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1">
-                      Event Date *
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setCalendarModalOpen(true)}
-                      className="w-full min-h-[40px] px-3 py-2 bg-neutral-950 border border-amber-500/50 hover:bg-neutral-800 rounded-xl text-left flex items-center justify-between gap-2 cursor-pointer transition-colors"
-                    >
-                      <div className="flex items-center gap-2 overflow-hidden">
-                        <Calendar className="w-4 h-4 text-amber-400 shrink-0" />
-                        {eventDate ? (
-                          <span className="text-xs font-mono font-bold text-white truncate tabular-nums">
-                            {eventDate}{eventEndDate && eventEndDate !== eventDate ? ` → ${eventEndDate}` : ''} ({totalDays}d)
-                          </span>
-                        ) : (
-                          <span className="text-xs font-semibold text-amber-300 truncate">
-                            {minBookableDate}+ चुनें
-                          </span>
-                        )}
-                      </div>
-                      <span className="text-[11px] bg-amber-400 text-black font-bold px-2 py-0.5 rounded-md shrink-0">
-                        Pick
+              {/* STEP 1: Customer Details, Event Date & Exact Location */}
+              {currentStep === 1 && (
+                <div className="space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono text-xs font-extrabold flex items-center justify-center">
+                        01
                       </span>
-                    </button>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1">
-                      Event Location *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      value={location}
-                      onChange={(e) => setLocation(e.target.value)}
-                      placeholder="Village / Ward / Venue"
-                      className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Voice Mic Quick Add Bar */}
-              <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <button
-                    type="button"
-                    onClick={handleToggleVoiceMic}
-                    className={`min-h-[40px] px-4 py-2 rounded-xl font-bold text-xs flex items-center gap-2 cursor-pointer shrink-0 transition-all ${
-                      isListening
-                        ? 'bg-rose-600 hover:bg-rose-500 text-white animate-pulse shadow-md'
-                        : 'bg-amber-400 hover:bg-amber-300 text-black'
-                    }`}
-                  >
-                    {isListening ? (
-                      <>
-                        <MicOff className="w-4 h-4" />
-                        <span>Stop Listening...</span>
-                      </>
-                    ) : (
-                      <>
-                        <Mic className="w-4 h-4" />
-                        <span>Mic से बोलकर जोड़ें</span>
-                      </>
-                    )}
-                  </button>
-
-                  <span className="text-[11px] text-neutral-300 truncate">
-                    बोलें: "Horn 100 pcs, Box set" — सामान अपने-आप जुड़ जाएगा
-                  </span>
-                </div>
-
-                {voiceFeedback && (
-                  <div
-                    className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border ${
-                      voiceFeedback.type === 'success'
-                        ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
-                        : voiceFeedback.type === 'error'
-                        ? 'bg-rose-950/60 border-rose-700/60 text-rose-300'
-                        : 'bg-amber-950/60 border-amber-700/60 text-amber-300'
-                    }`}
-                  >
-                    {voiceFeedback.text}
-                  </div>
-                )}
-              </div>
-
-              {/* 02. Category-Wise Item Selection (DJ & Sound, Light, Utensils, Table-Chair, Clothes) */}
-              {!isOwnerQuotedEvent ? (
-                <div className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-neutral-800 shadow-sm space-y-3.5">
-                  <div className="flex items-center justify-between gap-2 border-b border-neutral-800 pb-2">
-                    <div className="flex items-center gap-2 text-xs font-extrabold text-amber-400 uppercase tracking-wide">
-                      <Layers className="w-4 h-4 text-amber-400" />
-                      <span>02. Select Items by Category / कैटेगरी चुनें</span>
+                      <div>
+                        <h4 className="text-sm font-extrabold text-white leading-tight">
+                          Customer & Event Details
+                        </h4>
+                        <p className="text-[11px] text-neutral-400">
+                          पहले नाम, मोबाइल, तारीख व सटीक पता भरें — इसके बाद सामान चुनने का पेज खुलेगा
+                        </p>
+                      </div>
                     </div>
-                    <span className="text-xs font-mono font-extrabold text-emerald-400 tabular-nums">
-                      ₹{calculatedTotal.toLocaleString('en-IN')}
-                    </span>
                   </div>
 
-                  {/* Large Clickable Bilingual Category Cards (No 'All') */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2">
-                    {categories.map((cat) => {
-                      const catPlans = equipmentPlans.filter(
-                        (p) => resolveRateCategory(p, categories) === cat.key
-                      );
-                      const selectedQtyInCat = catPlans.reduce(
-                        (sum, p) => sum + (itemQuantities[p.id] || 0),
-                        0
-                      );
-                      const active = activeBookingCategoryKey === cat.key;
-                      return (
-                        <button
-                          key={cat.key}
-                          type="button"
-                          onClick={() => setBookingCategory(cat.key)}
-                          className={`p-3 rounded-xl border text-left flex flex-col justify-between gap-1.5 cursor-pointer transition-all ${
-                            active
-                              ? 'bg-amber-400 text-black border-amber-300 shadow-md ring-2 ring-amber-400/40'
-                              : 'bg-neutral-950 text-white border-neutral-800 hover:border-amber-500/50'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-1">
-                            <div
-                              className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
-                                active
-                                  ? 'bg-black/15 text-black'
-                                  : 'bg-amber-400/10 border border-amber-400/30 text-amber-400'
-                              }`}
-                            >
-                              {getBookingCategoryIcon(
-                                cat.key,
-                                `w-4 h-4 ${active ? 'text-black' : 'text-amber-400'}`
-                              )}
-                            </div>
-                            {selectedQtyInCat > 0 ? (
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-extrabold font-mono ${
-                                  active
-                                    ? 'bg-black text-amber-300'
-                                    : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
-                                }`}
-                              >
-                                {selectedQtyInCat} Added
-                              </span>
-                            ) : (
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold font-mono ${
-                                  active ? 'bg-black/15 text-black' : 'bg-neutral-900 text-neutral-400'
-                                }`}
-                              >
-                                {catPlans.length}
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="min-w-0">
-                            <div
-                              className={`text-xs font-extrabold leading-tight truncate ${
-                                active ? 'text-black' : 'text-white'
-                              }`}
-                            >
-                              {cat.labelEn}
-                            </div>
-                            {cat.labelHi && cat.labelHi !== cat.labelEn && (
-                              <div
-                                className={`text-[11px] font-bold truncate ${
-                                  active ? 'text-neutral-900' : 'text-amber-300/90'
-                                }`}
-                              >
-                                {cat.labelHi}
-                              </div>
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Active Category Title */}
-                  <div className="text-xs font-bold text-amber-300 flex items-center gap-1.5 pt-0.5">
-                    {getBookingCategoryIcon(activeBookingCategoryKey, 'w-3.5 h-3.5 text-amber-400')}
-                    <span>
-                      {getCategoryLabel(activeBookingCategoryKey, 'both', categories)} ({categoryEquipmentPlans.length})
-                    </span>
-                  </div>
-
-                  {/* Items Grid for Selected Category Only */}
-                  {categoryEquipmentPlans.length === 0 ? (
-                    <div className="p-5 rounded-xl bg-neutral-950 border border-neutral-800 text-center text-xs text-neutral-400">
-                      इस कैटेगरी में अभी कोई आइटम नहीं है।
-                    </div>
-                  ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
-                      {categoryEquipmentPlans.map((plan) => {
-                        const qty = itemQuantities[plan.id] || 0;
-                        const itemImg =
-                          plan.imageUrl !== undefined
-                            ? (plan.imageUrl || undefined)
-                            : RATE_PLAN_IMAGES[plan.id];
-                        return (
-                          <div
-                            key={plan.id}
-                            className={`p-2.5 rounded-xl border transition-all flex flex-col justify-between gap-2 ${
-                              qty > 0
-                                ? 'bg-amber-500/10 border-amber-400/70'
-                                : 'bg-neutral-950 border-neutral-800'
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <div className="w-10 h-10 rounded-lg overflow-hidden border border-neutral-700 bg-neutral-900 shrink-0 flex items-center justify-center">
-                                  {itemImg ? (
-                                    <img
-                                      src={itemImg}
-                                      alt={plan.nameEn || plan.nameHi}
-                                      referrerPolicy="no-referrer"
-                                      className="w-full h-full object-cover"
-                                    />
-                                  ) : (
-                                    getBookingCategoryIcon(activeBookingCategoryKey, 'w-4 h-4 text-amber-400')
-                                  )}
-                                </div>
-                                <div className="min-w-0">
-                                  <div className="text-xs font-bold text-white truncate">
-                                    {plan.nameEn || plan.nameHi}
-                                  </div>
-                                  {plan.nameHi && plan.nameHi !== plan.nameEn && (
-                                    <div className="text-[11px] text-amber-300/90 truncate">
-                                      {plan.nameHi}
-                                    </div>
-                                  )}
-                                  <div className="text-[11px] font-mono text-amber-400 font-bold tabular-nums">
-                                    ₹{plan.price.toLocaleString('en-IN')} / {plan.unitLabel || 'pc'}
-                                  </div>
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="text-[11px] font-medium text-neutral-400">Qty:</span>
-                              <div className="flex items-center gap-1">
-                                <button
-                                  type="button"
-                                  onClick={() => updateItemQty(plan.id, -1)}
-                                  className="w-7 h-7 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-700 text-white flex items-center justify-center cursor-pointer"
-                                >
-                                  <Minus className="w-3 h-3" />
-                                </button>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  value={qty}
-                                  onChange={(e) => setExactItemQty(plan.id, parseInt(e.target.value, 10))}
-                                  className="w-12 text-center py-0.5 bg-neutral-900 border border-neutral-700 rounded-lg text-xs font-mono font-bold text-white focus:outline-none focus:border-amber-400 tabular-nums"
-                                />
-                                <button
-                                  type="button"
-                                  onClick={() => updateItemQty(plan.id, 1)}
-                                  className="w-7 h-7 rounded-lg bg-amber-400 hover:bg-amber-300 text-black flex items-center justify-center cursor-pointer font-bold"
-                                >
-                                  <Plus className="w-3 h-3" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
+                  {preselectedPlan && !editingBooking && (
+                    <div className="p-3 rounded-xl bg-amber-400/10 border border-amber-400/35 text-xs text-amber-200 flex items-center justify-between gap-2">
+                      <span>
+                        Selected: <strong className="text-white">{preselectedPlan.nameEn || preselectedPlan.nameHi}</strong> — तारीख व पता भरकर Next दबाएं
+                      </span>
                     </div>
                   )}
 
-                  {/* Selected Items Multi-Category Cart Strip */}
-                  {selectedBookingItems.length > 0 && (
-                    <div className="p-2.5 rounded-xl bg-neutral-950 border border-emerald-700/40 flex flex-wrap items-center gap-1.5">
-                      <span className="text-[11px] font-bold text-emerald-400 mr-1">
-                        Selected ({selectedBookingItems.length}):
-                      </span>
-                      {selectedBookingItems.map((it) => (
-                        <span
-                          key={it.id}
-                          className="px-2 py-0.5 rounded-md bg-neutral-900 border border-neutral-700 text-[11px] text-white font-mono flex items-center gap-1"
-                        >
-                          <span>{it.name} × {it.qty}</span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-1.5">
+                        Customer Name • पूरा नाम *
+                      </label>
+                      <div className="relative">
+                        <User className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          required
+                          value={customerName}
+                          onChange={(e) => setCustomerName(e.target.value)}
+                          placeholder="आपका पूरा नाम"
+                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-neutral-900 border border-neutral-800 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 transition-colors"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-1.5">
+                        Mobile Number • मोबाइल नंबर *
+                      </label>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="tel"
+                          required
+                          value={customerPhone}
+                          onChange={(e) => setCustomerPhone(e.target.value)}
+                          placeholder="10-digit WhatsApp / Mobile"
+                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-neutral-900 border border-neutral-800 rounded-xl text-sm font-mono text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 transition-colors"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-1.5">
+                        Event Date & Days • कार्यक्रम तारीख *
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => setCalendarModalOpen(true)}
+                        className={`w-full min-h-[44px] px-3.5 py-2 rounded-xl border text-left flex items-center justify-between gap-2 cursor-pointer transition-colors ${
+                          eventDate
+                            ? 'bg-neutral-900 border-emerald-600/60 hover:border-emerald-500'
+                            : 'bg-amber-400/10 border-amber-400/60 hover:bg-amber-400/15'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <Calendar className={`w-4 h-4 shrink-0 ${eventDate ? 'text-emerald-400' : 'text-amber-400'}`} />
+                          {eventDate ? (
+                            <div className="min-w-0">
+                              <div className="text-xs font-mono font-bold text-white truncate tabular-nums">
+                                {eventDate}{eventEndDate && eventEndDate !== eventDate ? ` → ${eventEndDate}` : ''}
+                              </div>
+                              <div className="text-[10px] text-emerald-300 font-semibold tabular-nums">
+                                {totalDays} Day{totalDays > 1 ? 's' : ''} Selected
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-xs font-bold text-amber-300 truncate">
+                              {minBookableDate}+ कैलेंडर से चुनें
+                            </span>
+                          )}
+                        </div>
+                        <span className="text-[11px] bg-amber-400 text-black font-extrabold px-2.5 py-1 rounded-lg shrink-0 flex items-center gap-0.5">
+                          <span>{eventDate ? 'Change' : 'Pick'}</span>
+                          <ChevronRight className="w-3.5 h-3.5" />
+                        </span>
+                      </button>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-1.5">
+                        Village / Town / Address • गाँव / शहर *
+                      </label>
+                      <div className="relative">
+                        <MapPin className="w-4 h-4 text-neutral-500 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          required
+                          value={location}
+                          onChange={(e) => setLocation(e.target.value)}
+                          placeholder="Village / Ward / Venue"
+                          className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 bg-neutral-900 border border-neutral-800 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 transition-colors"
+                        />
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Exact Location / Landmark + One-Tap GPS Pin Option */}
+                  <div className="p-4 rounded-2xl bg-neutral-900/90 border border-neutral-800 space-y-2.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <label className="block text-xs font-bold text-amber-300">
+                          Exact Location / Landmark • सटीक पता / निशानी (Optional)
+                        </label>
+                        <p className="text-[11px] text-neutral-400">
+                          टोला, मंदिर/स्कूल के पास, घर नंबर लिखें या लाइव GPS पिन जोड़ें
+                        </p>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={handleCaptureExactGpsLocation}
+                        disabled={gpsLoading}
+                        className="min-h-[40px] px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer shrink-0 disabled:opacity-60 transition-colors"
+                      >
+                        <Navigation className="w-3.5 h-3.5" />
+                        <span>{gpsLoading ? 'GPS लोकेशन ले रहे हैं...' : 'Current GPS Pin लें'}</span>
+                      </button>
+                    </div>
+
+                    <input
+                      type="text"
+                      value={exactLocation}
+                      onChange={(e) => setExactLocation(e.target.value)}
+                      placeholder="जैसे: शिव मंदिर के पास, बांधी टोला, घर नं. 12..."
+                      className="w-full min-h-[44px] px-3.5 py-2.5 bg-neutral-950 border border-neutral-700 rounded-xl text-sm text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
+                    />
+
+                    {locationMapUrl && (
+                      <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-950/45 border border-emerald-700/50 text-xs">
+                        <div className="flex items-center gap-2 text-emerald-300 min-w-0">
+                          <CheckCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+                          <span className="font-semibold truncate">
+                            Exact GPS Pin Saved ({locationCoords?.lat}, {locationCoords?.lng})
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <a
+                            href={locationMapUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-bold inline-flex items-center gap-1"
+                          >
+                            <span>Map</span>
+                            <ExternalLink className="w-3 h-3" />
+                          </a>
                           <button
                             type="button"
-                            onClick={() => setExactItemQty(it.id, 0)}
-                            className="text-rose-400 hover:text-rose-300 cursor-pointer"
-                            aria-label={`Remove ${it.name}`}
+                            onClick={() => {
+                              setLocationCoords(undefined);
+                              setLocationMapUrl('');
+                            }}
+                            className="text-rose-400 hover:text-rose-300 text-[11px] font-bold cursor-pointer"
                           >
-                            <X className="w-3 h-3" />
+                            Clear
                           </button>
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : (
-                !isCustomPhoto && (
-                  <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
-                    <span className="text-amber-200 font-semibold">
-                      Wedding / Party Custom Quote Selected (मालिक रेट तय करेंगे)
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setEventType('custom_items')}
-                      className="px-3 py-1.5 rounded-lg bg-amber-400 text-black font-bold text-xs cursor-pointer w-fit"
-                    >
-                      Select Category Items Instead
-                    </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {gpsError && (
+                      <div className="text-[11px] text-rose-400 font-medium">{gpsError}</div>
+                    )}
                   </div>
-                )
+                </div>
               )}
 
-              {/* 03. Requirement Slip Photo (Optional) */}
-              <div
-                ref={paperSlipSectionRef}
-                className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-neutral-800 shadow-sm space-y-3"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-extrabold text-amber-400 uppercase tracking-wide">
-                    <Camera className="w-4 h-4 text-amber-400" />
-                    <span>03. Requirement Slip Photo (Optional)</span>
-                  </div>
-
-                  {!requirementPhoto && (
-                    <div>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept="image/*"
-                        onChange={handlePhotoUpload}
-                        className="hidden"
-                        id="paper-slip-file"
-                      />
-                      <label
-                        htmlFor="paper-slip-file"
-                        className="px-3 py-1.5 bg-amber-400 hover:bg-amber-300 text-black font-bold rounded-xl text-xs inline-flex items-center gap-1.5 cursor-pointer"
-                      >
-                        <Upload className="w-3.5 h-3.5" />
-                        <span>Upload Slip Photo</span>
-                      </label>
-                    </div>
-                  )}
-                </div>
-
-                {requirementPhoto && (
-                  <div className="p-2.5 bg-neutral-950 rounded-xl border border-amber-500/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-3 w-full sm:w-auto">
-                      <img
-                        src={requirementPhoto}
-                        alt="Requirement Slip"
-                        className="w-12 h-14 object-cover rounded-lg border border-amber-400 cursor-pointer shrink-0"
-                        onClick={() => setViewingPhotoUrl(requirementPhoto)}
-                      />
-                      <input
-                        type="text"
-                        value={requirementItemsText}
-                        onChange={(e) => setRequirementItemsText(e.target.value)}
-                        placeholder="Slip items note..."
-                        className="flex-1 sm:w-72 px-3 py-1.5 bg-neutral-900 border border-neutral-700 rounded-lg text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
-                      />
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={handleRemovePhoto}
-                      className="px-2.5 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-700/60 rounded-lg text-xs font-semibold inline-flex items-center gap-1 cursor-pointer"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                      <span>Remove</span>
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              {/* 04. Payment Mode, Coupon Code & Notes */}
-              <div className="p-4 sm:p-5 rounded-2xl bg-neutral-900 border border-neutral-800 shadow-sm space-y-3.5">
-                <div className="text-xs font-extrabold text-amber-400 uppercase tracking-wide border-b border-neutral-800 pb-2">
-                  04. Payment, Coupon & Notes
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-300 mb-1.5">
-                      Payment Mode *
-                    </label>
-                    <div className="grid grid-cols-2 gap-2">
+              {/* STEP 2: Category-Wise Item Selection + Optional Paper Slip & Notes */}
+              {currentStep === 2 && (
+                <div className="space-y-5">
+                  {/* Compact Voice Mic Quick-Add Strip */}
+                  <div className="p-3 rounded-2xl bg-neutral-900/90 border border-neutral-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-3 min-w-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          setPaymentMode('UPI');
-                          setDiscountError('');
-                        }}
-                        className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                          paymentMode === 'UPI'
-                            ? 'bg-emerald-950/60 border-emerald-500 text-emerald-300'
-                            : 'bg-neutral-950 border-neutral-800 text-neutral-400'
+                        onClick={handleToggleVoiceMic}
+                        className={`min-h-[44px] px-4 py-2 rounded-xl font-extrabold text-xs flex items-center gap-2 cursor-pointer shrink-0 transition-colors ${
+                          isListening
+                            ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                            : 'bg-amber-400 hover:bg-amber-300 text-black'
                         }`}
                       >
-                        <CreditCard className="w-4 h-4" />
-                        <span>UPI / QR</span>
+                        {isListening ? (
+                          <>
+                            <MicOff className="w-4 h-4" />
+                            <span>Stop Listening</span>
+                          </>
+                        ) : (
+                          <>
+                            <Mic className="w-4 h-4" />
+                            <span>Mic से बोलकर जोड़ें</span>
+                          </>
+                        )}
                       </button>
-
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPaymentMode('Cash');
-                          setDiscountError('');
-                        }}
-                        className={`px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer ${
-                          paymentMode === 'Cash'
-                            ? 'bg-amber-950/60 border-amber-400 text-amber-300'
-                            : 'bg-neutral-950 border-neutral-800 text-neutral-400'
-                        }`}
-                      >
-                        <Banknote className="w-4 h-4" />
-                        <span>Cash</span>
-                      </button>
+                      <span className="text-xs text-neutral-300 leading-snug">
+                        बोलें: <span className="text-amber-300 font-semibold">"Horn 100 pcs, Box set"</span>
+                      </span>
                     </div>
+
+                    {voiceFeedback && (
+                      <div
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-semibold border ${
+                          voiceFeedback.type === 'success'
+                            ? 'bg-emerald-950/60 border-emerald-700/60 text-emerald-300'
+                            : voiceFeedback.type === 'error'
+                            ? 'bg-rose-950/60 border-rose-700/60 text-rose-300'
+                            : 'bg-amber-950/60 border-amber-700/60 text-amber-300'
+                        }`}
+                      >
+                        {voiceFeedback.text}
+                      </div>
+                    )}
                   </div>
 
-                  <div>
-                    <label className="text-xs font-bold text-neutral-300 mb-1.5 flex items-center gap-1">
-                      <Tag className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Coupon Code (Optional)</span>
-                    </label>
-                    <div className="flex gap-2">
-                      <input
-                        type="text"
-                        value={discountCodeInput}
-                        onChange={(e) => {
-                          setDiscountCodeInput(e.target.value.toUpperCase());
-                          if (discountError) setDiscountError('');
-                        }}
-                        disabled={!!effectiveDiscountCode}
-                        placeholder="Enter coupon code"
-                        className="flex-1 px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-xs font-mono font-bold uppercase text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 disabled:opacity-60"
-                      />
-                      {effectiveDiscountCode ? (
-                        <button
-                          type="button"
-                          onClick={handleRemoveDiscount}
-                          className="px-3 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-700/60 text-xs font-bold cursor-pointer"
-                        >
-                          Remove
-                        </button>
+                  {!isOwnerQuotedEvent ? (
+                    <div className="space-y-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2.5">
+                          <span className="w-6 h-6 rounded-lg bg-amber-400/15 border border-amber-400/35 text-amber-400 font-mono text-xs font-extrabold flex items-center justify-center">
+                            02
+                          </span>
+                          <div>
+                            <h4 className="text-sm font-extrabold text-white leading-tight">
+                              Select Equipment & Items
+                            </h4>
+                            <p className="text-[11px] text-neutral-400">कैटेगरी चुनकर अपना सामान जोड़ें</p>
+                          </div>
+                        </div>
+                        <div className="text-right tabular-nums">
+                          <div className="text-[10px] uppercase font-bold text-neutral-400">Items Total</div>
+                          <div className="text-sm font-mono font-extrabold text-emerald-400">
+                            ₹{calculatedTotal.toLocaleString('en-IN')}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Category Selector Tiles (No 'All') */}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2.5">
+                        {categories.map((cat) => {
+                          const catPlans = equipmentPlans.filter(
+                            (p) => resolveRateCategory(p, categories) === cat.key
+                          );
+                          const selectedQtyInCat = catPlans.reduce(
+                            (sum, p) => sum + (itemQuantities[p.id] || 0),
+                            0
+                          );
+                          const active = activeBookingCategoryKey === cat.key;
+                          return (
+                            <button
+                              key={cat.key}
+                              type="button"
+                              onClick={() => setBookingCategory(cat.key)}
+                              className={`min-h-[72px] p-3 rounded-2xl border text-left flex flex-col justify-between gap-2 cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-amber-400 text-black border-amber-300 shadow-lg'
+                                  : 'bg-neutral-900 text-white border-neutral-800 hover:border-amber-500/50'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-1.5">
+                                <div
+                                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                    active
+                                      ? 'bg-black/15 text-black'
+                                      : 'bg-amber-400/10 border border-amber-400/30 text-amber-400'
+                                  }`}
+                                >
+                                  {getBookingCategoryIcon(
+                                    cat.key,
+                                    `w-4 h-4 ${active ? 'text-black' : 'text-amber-400'}`
+                                  )}
+                                </div>
+                                {selectedQtyInCat > 0 ? (
+                                  <span
+                                    className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold font-mono tabular-nums ${
+                                      active
+                                        ? 'bg-black text-amber-300'
+                                        : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                                    }`}
+                                  >
+                                    {selectedQtyInCat}
+                                  </span>
+                                ) : (
+                                  <span
+                                    className={`px-1.5 py-0.5 rounded-md text-[10px] font-bold font-mono tabular-nums ${
+                                      active ? 'bg-black/15 text-black' : 'bg-neutral-950 text-neutral-400'
+                                    }`}
+                                  >
+                                    {catPlans.length}
+                                  </span>
+                                )}
+                              </div>
+
+                              <div className="min-w-0">
+                                <div
+                                  className={`text-xs font-extrabold leading-tight truncate ${
+                                    active ? 'text-black' : 'text-white'
+                                  }`}
+                                >
+                                  {cat.labelEn}
+                                </div>
+                                {cat.labelHi && cat.labelHi !== cat.labelEn && (
+                                  <div
+                                    className={`text-[11px] font-bold truncate ${
+                                      active ? 'text-neutral-900' : 'text-amber-300/90'
+                                    }`}
+                                  >
+                                    {cat.labelHi}
+                                  </div>
+                                )}
+                              </div>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {/* Active Category Header */}
+                      <div className="flex items-center justify-between text-xs font-bold text-amber-300 pt-1">
+                        <span className="flex items-center gap-1.5">
+                          {getBookingCategoryIcon(activeBookingCategoryKey, 'w-4 h-4 text-amber-400')}
+                          <span>{getCategoryLabel(activeBookingCategoryKey, 'both', categories)}</span>
+                        </span>
+                        <span className="text-[11px] font-mono text-neutral-400">
+                          {categoryEquipmentPlans.length} items
+                        </span>
+                      </div>
+
+                      {/* Category Items Grid */}
+                      {categoryEquipmentPlans.length === 0 ? (
+                        <div className="p-6 rounded-2xl bg-neutral-900 border border-neutral-800 text-center text-xs text-neutral-400">
+                          इस कैटेगरी में अभी कोई आइटम नहीं है।
+                        </div>
                       ) : (
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          {categoryEquipmentPlans.map((plan) => {
+                            const qty = itemQuantities[plan.id] || 0;
+                            const itemImg =
+                              plan.imageUrl !== undefined
+                                ? (plan.imageUrl || undefined)
+                                : RATE_PLAN_IMAGES[plan.id];
+                            const lineTotal = qty * plan.price;
+                            return (
+                              <div
+                                key={plan.id}
+                                className={`p-3 rounded-2xl border transition-colors flex flex-col justify-between gap-3 ${
+                                  qty > 0
+                                    ? 'bg-amber-400/10 border-amber-400/70'
+                                    : 'bg-neutral-900 border-neutral-800 hover:border-neutral-700'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-3">
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <button
+                                      type="button"
+                                      onClick={() => itemImg && setViewingPhotoUrl(itemImg)}
+                                      className={`w-14 h-14 rounded-xl overflow-hidden border border-neutral-700 bg-neutral-950 shrink-0 flex items-center justify-center ${
+                                        itemImg ? 'cursor-pointer hover:border-amber-400' : 'cursor-default'
+                                      }`}
+                                      aria-label={itemImg ? `Preview ${plan.nameEn || plan.nameHi}` : undefined}
+                                    >
+                                      {itemImg ? (
+                                        <img
+                                          src={itemImg}
+                                          alt={plan.nameEn || plan.nameHi}
+                                          referrerPolicy="no-referrer"
+                                          className="w-full h-full object-cover"
+                                        />
+                                      ) : (
+                                        getBookingCategoryIcon(activeBookingCategoryKey, 'w-5 h-5 text-amber-400')
+                                      )}
+                                    </button>
+
+                                    <div className="min-w-0">
+                                      <div className="text-sm font-bold text-white truncate">
+                                        {plan.nameEn || plan.nameHi}
+                                      </div>
+                                      {plan.nameHi && plan.nameHi !== plan.nameEn && (
+                                        <div className="text-xs text-amber-300/90 truncate">
+                                          {plan.nameHi}
+                                        </div>
+                                      )}
+                                      <div className="text-xs font-mono text-amber-400 font-bold mt-0.5 tabular-nums">
+                                        ₹{plan.price.toLocaleString('en-IN')}{' '}
+                                        <span className="text-[11px] font-sans text-neutral-400 font-normal">
+                                          / {plan.unitLabel || 'pc'}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {qty > 0 && (
+                                    <span className="text-xs font-mono font-extrabold text-emerald-400 shrink-0 tabular-nums">
+                                      ₹{lineTotal.toLocaleString('en-IN')}
+                                    </span>
+                                  )}
+                                </div>
+
+                                <div className="flex items-center justify-between gap-2 pt-2 border-t border-neutral-800/80">
+                                  <span className="text-[11px] font-semibold text-neutral-400">
+                                    Quantity • संख्या
+                                  </span>
+                                  <div className="flex items-center gap-1.5">
+                                    <button
+                                      type="button"
+                                      onClick={() => updateItemQty(plan.id, -1)}
+                                      className="w-10 h-10 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-700 text-white flex items-center justify-center cursor-pointer transition-colors"
+                                      aria-label={`Decrease ${plan.nameEn || plan.nameHi}`}
+                                    >
+                                      <Minus className="w-4 h-4" />
+                                    </button>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      value={qty}
+                                      onChange={(e) => setExactItemQty(plan.id, parseInt(e.target.value, 10))}
+                                      className="w-14 h-10 text-center bg-neutral-950 border border-neutral-700 rounded-xl text-sm font-mono font-bold text-white focus:outline-none focus:border-amber-400 tabular-nums"
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() => updateItemQty(plan.id, 1)}
+                                      className="w-10 h-10 rounded-xl bg-amber-400 hover:bg-amber-300 text-black flex items-center justify-center cursor-pointer font-bold transition-colors"
+                                      aria-label={`Increase ${plan.nameEn || plan.nameHi}`}
+                                    >
+                                      <Plus className="w-4 h-4" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {/* Clean Selected Receipt Summary */}
+                      {selectedBookingItems.length > 0 && (
+                        <div className="rounded-2xl bg-neutral-900 border border-emerald-700/45 overflow-hidden">
+                          <div className="px-4 py-2.5 bg-emerald-950/35 border-b border-emerald-800/40 flex items-center justify-between text-xs">
+                            <span className="font-extrabold text-emerald-300 flex items-center gap-1.5">
+                              <Layers className="w-3.5 h-3.5" />
+                              <span>Selected Cart • चुना गया सामान ({selectedBookingItems.length})</span>
+                            </span>
+                            <span className="font-mono font-extrabold text-white tabular-nums">
+                              ₹{calculatedTotal.toLocaleString('en-IN')}
+                            </span>
+                          </div>
+                          <div className="divide-y divide-neutral-800/80">
+                            {selectedBookingItems.map((it) => (
+                              <div
+                                key={it.id}
+                                className="px-4 py-2 flex items-center justify-between gap-3 text-xs"
+                              >
+                                <div className="min-w-0 flex items-center gap-2">
+                                  <span className="font-semibold text-white truncate">{it.name}</span>
+                                  <span className="text-[11px] font-mono text-amber-300 shrink-0">
+                                    × {it.qty}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-3 shrink-0">
+                                  <span className="font-mono font-bold text-neutral-200 tabular-nums">
+                                    ₹{it.subtotal.toLocaleString('en-IN')}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setExactItemQty(it.id, 0)}
+                                    className="w-7 h-7 rounded-lg bg-rose-950/50 hover:bg-rose-900 text-rose-300 flex items-center justify-center cursor-pointer"
+                                    aria-label={`Remove ${it.name}`}
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    !isCustomPhoto && (
+                      <div className="p-4 rounded-2xl bg-amber-950/30 border border-amber-500/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+                        <span className="text-amber-200 font-semibold">
+                          Wedding / Party Custom Quote Selected (मालिक रेट तय करेंगे)
+                        </span>
                         <button
                           type="button"
-                          onClick={() => handleApplyDiscount()}
-                          className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-bold cursor-pointer"
+                          onClick={() => setEventType('custom_items')}
+                          className="min-h-[40px] px-4 py-2 rounded-xl bg-amber-400 text-black font-bold text-xs cursor-pointer w-fit"
                         >
-                          Apply
+                          Select Category Items Instead
                         </button>
+                      </div>
+                    )
+                  )}
+
+                  {/* Optional Paper Slip Photo + Notes in Step 2 */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-neutral-800/80">
+                    <div ref={paperSlipSectionRef}>
+                      <label className="text-xs font-bold text-neutral-300 mb-2 flex items-center gap-1.5">
+                        <Camera className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Paper Slip Photo • पर्ची फोटो (Optional)</span>
+                      </label>
+
+                      {!requirementPhoto ? (
+                        <div>
+                          <input
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/*"
+                            onChange={handlePhotoUpload}
+                            className="hidden"
+                            id="paper-slip-file"
+                          />
+                          <label
+                            htmlFor="paper-slip-file"
+                            className="min-h-[88px] p-4 rounded-2xl bg-neutral-900 hover:bg-neutral-900/70 border border-dashed border-neutral-700 hover:border-amber-400/70 flex flex-col items-center justify-center text-center gap-1 cursor-pointer transition-colors"
+                          >
+                            <div className="w-8 h-8 rounded-xl bg-amber-400/15 text-amber-400 flex items-center justify-center">
+                              <Upload className="w-4 h-4" />
+                            </div>
+                            <span className="text-xs font-bold text-white">Upload Slip Photo</span>
+                            <span className="text-[11px] text-neutral-400">लिखी हुई पर्ची का फोटो डालें</span>
+                          </label>
+                        </div>
+                      ) : (
+                        <div className="p-3 bg-neutral-900 rounded-2xl border border-amber-500/45 flex items-center gap-3">
+                          <img
+                            src={requirementPhoto}
+                            alt="Requirement Slip"
+                            className="w-14 h-16 object-cover rounded-xl border border-amber-400 cursor-pointer shrink-0"
+                            onClick={() => setViewingPhotoUrl(requirementPhoto)}
+                          />
+                          <div className="flex-1 min-w-0 space-y-1.5">
+                            <input
+                              type="text"
+                              value={requirementItemsText}
+                              onChange={(e) => setRequirementItemsText(e.target.value)}
+                              placeholder="Slip items note..."
+                              className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400"
+                            />
+                            <button
+                              type="button"
+                              onClick={handleRemovePhoto}
+                              className="px-2.5 py-1 bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-700/60 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 cursor-pointer"
+                            >
+                              <X className="w-3 h-3" />
+                              <span>Remove Photo</span>
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
 
-                    {discountCodes.some((c) => c.active) && !effectiveDiscountCode && (
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
-                        {discountCodes
-                          .filter((c) => c.active)
-                          .map((c) => (
-                            <button
-                              key={c.id}
-                              type="button"
-                              onClick={() => handleApplyDiscount(c.code)}
-                              className="px-2 py-0.5 rounded-md bg-neutral-950 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 font-mono font-bold text-[11px] cursor-pointer transition-colors"
-                            >
-                              {c.code}
-                            </button>
-                          ))}
-                      </div>
-                    )}
-
-                    {discountError && (
-                      <div className="text-[11px] text-rose-400 font-medium mt-1">
-                        {discountError}
-                      </div>
-                    )}
-
-                    {!discountError && appliedDiscountCode && activeDiscountEval && !activeDiscountEval.valid && (
-                      <div className="text-[11px] text-rose-400 font-medium mt-1">
-                        {activeDiscountEval.error}
-                      </div>
-                    )}
-
-                    {effectiveDiscountCode && (
-                      <div className="text-[11px] text-emerald-400 font-bold mt-1">
-                        {effectiveDiscountCode} Applied
-                        {effectiveDiscountAmount > 0 ? ` (-₹${effectiveDiscountAmount.toLocaleString('en-IN')})` : ''}
-                      </div>
-                    )}
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-2">
+                        Special Notes • अन्य जानकारी (Optional)
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={specialNotes}
+                        onChange={(e) => setSpecialNotes(e.target.value)}
+                        placeholder="कार्यक्रम का समय या विशेष निर्देश लिखें..."
+                        className="w-full px-3.5 py-2.5 bg-neutral-900 border border-neutral-800 rounded-2xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
+                      />
+                    </div>
                   </div>
                 </div>
+              )}
 
-                <div>
-                  <label className="block text-xs font-bold text-neutral-300 mb-1">
-                    Notes / Instructions (Optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={specialNotes}
-                    onChange={(e) => setSpecialNotes(e.target.value)}
-                    placeholder="Event timing or special request..."
-                    className="w-full px-3 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 resize-none"
-                  />
+              {/* STEP 3: FULL BOOKING PREVIEW + PAYMENT & COUPON */}
+              {currentStep === 3 && (
+                <div className="space-y-5">
+                  {/* Complete Booking Preview Card */}
+                  <div className="rounded-2xl bg-neutral-900 border border-amber-500/40 overflow-hidden shadow-lg">
+                    <div className="px-4 py-3 bg-amber-400/10 border-b border-amber-500/25 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <FileText className="w-4 h-4 text-amber-400" />
+                        <h4 className="text-sm font-extrabold text-white">
+                          Booking Preview • बुकिंग की पूरी जांच करें
+                        </h4>
+                      </div>
+                      <span className="text-[11px] font-semibold text-amber-300">
+                        पेमेंट से पहले जांच लें
+                      </span>
+                    </div>
+
+                    <div className="p-4 space-y-4 text-xs">
+                      {/* Preview Block A: Customer, Date & Address / Exact Location */}
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pb-3.5 border-b border-neutral-800">
+                        <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] uppercase font-bold text-neutral-400">
+                              Customer & Date
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleGoToStep(1)}
+                              className="text-[11px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="font-bold text-sm text-white">{customerName}</div>
+                          <div className="font-mono text-emerald-400">+91 {customerPhone}</div>
+                          <div className="font-mono text-amber-300 flex items-center gap-1.5 pt-0.5 tabular-nums">
+                            <Calendar className="w-3.5 h-3.5 shrink-0" />
+                            <span>
+                              {eventDate}{eventEndDate && eventEndDate !== eventDate ? ` → ${eventEndDate}` : ''} ({totalDays} Day{totalDays > 1 ? 's' : ''})
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5">
+                          <div className="flex items-center justify-between">
+                            <span className="text-[10px] uppercase font-bold text-neutral-400">
+                              Address & Exact Location
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleGoToStep(1)}
+                              className="text-[11px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                          <div className="text-white font-semibold flex items-start gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                            <span>{location}</span>
+                          </div>
+                          {exactLocation.trim() && (
+                            <div className="text-neutral-300 text-[11px] pl-5">
+                              सटीक पता: <strong className="text-white">{exactLocation}</strong>
+                            </div>
+                          )}
+                          {locationMapUrl && (
+                            <div className="pl-5 pt-0.5">
+                              <a
+                                href={locationMapUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 hover:text-emerald-300"
+                              >
+                                <Navigation className="w-3 h-3" />
+                                <span>Open GPS Map Pin</span>
+                                <ExternalLink className="w-3 h-3" />
+                              </a>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Preview Block B: Added Items & Price Breakdown */}
+                      <div className="space-y-2.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] uppercase font-bold text-neutral-400">
+                            Added Items & Slip • क्या-क्या जोड़ा गया
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => handleGoToStep(2)}
+                            className="text-[11px] text-amber-400 hover:text-amber-300 font-bold cursor-pointer"
+                          >
+                            Edit Items
+                          </button>
+                        </div>
+
+                        {requirementPhoto ? (
+                          <div className="p-3 rounded-xl bg-neutral-950 border border-amber-500/40 flex items-center gap-3">
+                            <img
+                              src={requirementPhoto}
+                              alt="Slip"
+                              onClick={() => setViewingPhotoUrl(requirementPhoto)}
+                              className="w-12 h-14 object-cover rounded-lg border border-amber-400 cursor-pointer shrink-0"
+                            />
+                            <div>
+                              <div className="font-bold text-white">Handwritten Requirement Slip Attached</div>
+                              {requirementItemsText && (
+                                <div className="text-neutral-400 text-[11px] mt-0.5">{requirementItemsText}</div>
+                              )}
+                              <div className="text-amber-300 text-[11px] mt-0.5 font-semibold">
+                                रेट मालिक (Owner) द्वारा तय किया जाएगा
+                              </div>
+                            </div>
+                          </div>
+                        ) : selectedBookingItems.length > 0 ? (
+                          <div className="rounded-xl bg-neutral-950 border border-neutral-800 divide-y divide-neutral-800/80">
+                            {selectedBookingItems.map((it) => (
+                              <div
+                                key={it.id}
+                                className="px-3.5 py-2 flex items-center justify-between gap-2"
+                              >
+                                <div className="min-w-0">
+                                  <span className="font-semibold text-white">{it.name}</span>
+                                  <span className="text-[11px] text-neutral-400 ml-2 font-mono">
+                                    ({it.qty} × ₹{it.unitPrice.toLocaleString('en-IN')})
+                                  </span>
+                                </div>
+                                <span className="font-mono font-bold text-white shrink-0 tabular-nums">
+                                  ₹{it.subtotal.toLocaleString('en-IN')}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="p-3 rounded-xl bg-neutral-950 border border-neutral-800 text-amber-300">
+                            Custom Event Quote (Owner Set Rate)
+                          </div>
+                        )}
+
+                        {specialNotes.trim() && (
+                          <div className="text-[11px] text-neutral-400 italic">
+                            Note: {specialNotes.trim()}
+                          </div>
+                        )}
+
+                        {/* Price Breakdown Summary */}
+                        {!isOwnerQuotedEvent && (
+                          <div className="p-3.5 rounded-xl bg-neutral-950 border border-neutral-800 space-y-1.5 tabular-nums">
+                            <div className="flex justify-between text-neutral-300">
+                              <span>Items Subtotal</span>
+                              <span className="font-mono">₹{calculatedTotal.toLocaleString('en-IN')}</span>
+                            </div>
+                            {effectiveDiscountAmount > 0 && (
+                              <div className="flex justify-between text-emerald-400 font-semibold">
+                                <span>Coupon Discount ({effectiveDiscountCode})</span>
+                                <span className="font-mono">-₹{effectiveDiscountAmount.toLocaleString('en-IN')}</span>
+                              </div>
+                            )}
+                            {appliedRewardAmount > 0 && (
+                              <div className="flex justify-between text-emerald-400 font-semibold">
+                                <span>Reward Balance Used</span>
+                                <span className="font-mono">-₹{appliedRewardAmount.toLocaleString('en-IN')}</span>
+                              </div>
+                            )}
+                            <div className="flex justify-between pt-2 border-t border-neutral-800 text-sm font-extrabold text-white">
+                              <span>Total Payable • कुल देय राशि</span>
+                              <span className="font-mono text-amber-400 text-base">
+                                ₹{finalTotal.toLocaleString('en-IN')}
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Payment Mode, Coupon Code & Reward Wallet */}
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-bold text-neutral-300 mb-2">
+                        Payment Mode • पेमेंट तरीका *
+                      </label>
+                      <div className="grid grid-cols-2 gap-2.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentMode('UPI');
+                            setDiscountError('');
+                          }}
+                          className={`min-h-[56px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 cursor-pointer transition-colors ${
+                            paymentMode === 'UPI'
+                              ? 'bg-emerald-950/60 border-emerald-500 text-emerald-200'
+                              : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:border-neutral-700'
+                          }`}
+                        >
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              paymentMode === 'UPI' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-neutral-950 text-neutral-400'
+                            }`}
+                          >
+                            <CreditCard className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white">UPI / QR</div>
+                            <div className="text-[10px] text-neutral-400 truncate">PhonePe / GPay / QR</div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPaymentMode('Cash');
+                            setDiscountError('');
+                          }}
+                          className={`min-h-[56px] px-3.5 py-2.5 rounded-2xl border text-left flex items-center gap-3 cursor-pointer transition-colors ${
+                            paymentMode === 'Cash'
+                              ? 'bg-amber-950/60 border-amber-400 text-amber-200'
+                              : 'bg-neutral-900 border-neutral-800 text-neutral-400 hover:border-neutral-700'
+                          }`}
+                        >
+                          <div
+                            className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                              paymentMode === 'Cash' ? 'bg-amber-400/20 text-amber-300' : 'bg-neutral-950 text-neutral-400'
+                            }`}
+                          >
+                            <Banknote className="w-4 h-4" />
+                          </div>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-white">Cash</div>
+                            <div className="text-[10px] text-neutral-400 truncate">नकद भुगतान</div>
+                          </div>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Coupon Code Box */}
+                    <div className="p-3.5 rounded-2xl bg-neutral-900 border border-neutral-800 space-y-2.5">
+                      <label className="text-xs font-bold text-neutral-300 flex items-center gap-1.5">
+                        <Tag className="w-3.5 h-3.5 text-amber-400" />
+                        <span>Coupon / Offer Code (Optional)</span>
+                      </label>
+                      <div className="flex gap-2">
+                        <input
+                          type="text"
+                          value={discountCodeInput}
+                          onChange={(e) => {
+                            setDiscountCodeInput(e.target.value.toUpperCase());
+                            if (discountError) setDiscountError('');
+                          }}
+                          disabled={!!effectiveDiscountCode}
+                          placeholder="ENTER CODE"
+                          className="flex-1 min-h-[42px] px-3.5 py-2 bg-neutral-950 border border-neutral-700 rounded-xl text-xs font-mono font-bold uppercase text-white placeholder-neutral-500 focus:outline-none focus:border-amber-400 disabled:opacity-60"
+                        />
+                        {effectiveDiscountCode ? (
+                          <button
+                            type="button"
+                            onClick={handleRemoveDiscount}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 text-rose-300 border border-rose-700/60 text-xs font-bold cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => handleApplyDiscount()}
+                            className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black text-xs font-extrabold cursor-pointer"
+                          >
+                            Apply
+                          </button>
+                        )}
+                      </div>
+
+                      {discountCodes.some((c) => c.active) && !effectiveDiscountCode && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                          <span className="text-[10px] text-neutral-400 font-semibold">Available:</span>
+                          {discountCodes
+                            .filter((c) => c.active)
+                            .map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                onClick={() => handleApplyDiscount(c.code)}
+                                className="px-2.5 py-1 rounded-lg bg-neutral-950 hover:bg-amber-400 text-amber-300 hover:text-black border border-amber-500/40 font-mono font-bold text-[11px] cursor-pointer transition-colors"
+                              >
+                                {c.code}
+                              </button>
+                            ))}
+                        </div>
+                      )}
+
+                      {discountError && (
+                        <div className="text-[11px] text-rose-400 font-medium">{discountError}</div>
+                      )}
+
+                      {!discountError && appliedDiscountCode && activeDiscountEval && !activeDiscountEval.valid && (
+                        <div className="text-[11px] text-rose-400 font-medium">
+                          {activeDiscountEval.error}
+                        </div>
+                      )}
+
+                      {effectiveDiscountCode && (
+                        <div className="text-[11px] text-emerald-400 font-bold flex items-center gap-1.5">
+                          <CheckCircle className="w-3.5 h-3.5" />
+                          <span>
+                            {effectiveDiscountCode} Applied
+                            {effectiveDiscountAmount > 0 ? ` (-₹${effectiveDiscountAmount.toLocaleString('en-IN')})` : ''}
+                          </span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Loyalty Reward Wallet Toggle */}
+                  {rewardSummary.availableReward > 0 && !isOwnerQuotedEvent && (
+                    <div className="p-3.5 rounded-2xl bg-neutral-900 border border-amber-500/35 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-amber-400/15 text-amber-400 flex items-center justify-center shrink-0">
+                          <Gift className="w-4 h-4" />
+                        </div>
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-white">
+                            Reward Balance: ₹{rewardSummary.availableReward.toLocaleString('en-IN')}
+                          </div>
+                          <div className="text-[11px] text-amber-300/90 truncate">
+                            {applyReward && appliedRewardAmount > 0
+                              ? `₹${appliedRewardAmount.toLocaleString('en-IN')} इस बुकिंग में कम होगा`
+                              : 'Use reward balance on this booking'}
+                          </div>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setApplyReward((prev) => !prev)}
+                        className={`min-h-[38px] px-3 py-1.5 rounded-xl text-xs font-bold border cursor-pointer shrink-0 transition-colors ${
+                          applyReward
+                            ? 'bg-emerald-600 border-emerald-500 text-white'
+                            : 'bg-neutral-950 border-neutral-700 text-neutral-300 hover:border-amber-400'
+                        }`}
+                      >
+                        {applyReward ? 'Applied' : 'Use'}
+                      </button>
+                    </div>
+                  )}
                 </div>
-              </div>
+              )}
             </div>
 
-            {/* Sticky Modal Footer with Error Alert, Total & Primary Submit */}
-            <div className="px-5 sm:px-6 py-3.5 bg-neutral-900 border-t border-neutral-800 space-y-2.5 shrink-0">
+            {/* Sticky Step-Aware Modal Footer */}
+            <div className="px-4 sm:px-6 py-3 bg-neutral-900/95 border-t border-neutral-800 space-y-2 shrink-0">
               {formError && (
                 <div className="px-3 py-2 rounded-xl bg-rose-950/80 border border-rose-600/70 text-rose-200 text-xs font-bold flex items-center gap-2">
                   <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
@@ -1764,59 +2412,107 @@ export const CustomerBooking: React.FC<CustomerBookingProps> = ({
                 </div>
               )}
 
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="font-mono">
-                <span className="text-neutral-400 block text-[10px] uppercase font-sans font-bold">
-                  {isOwnerQuotedEvent ? 'Rate' : 'Total Payable'}
-                </span>
-                {isOwnerQuotedEvent ? (
-                  <span className="text-amber-400 font-extrabold text-sm">Owner Set Rate (₹00)</span>
-                ) : (
-                  <div className="flex items-baseline gap-2 flex-wrap tabular-nums">
-                    <span className="text-white font-extrabold text-lg">
-                      ₹{finalTotal.toLocaleString('en-IN')}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="tabular-nums">
+                  {currentStep === 1 ? (
+                    <span className="text-xs text-neutral-400 font-medium">
+                      Step 1/3 · तारीख और पता भरकर Next दबाएं
                     </span>
-                    {(effectiveDiscountAmount > 0 || appliedRewardAmount > 0) && (
-                      <span className="text-neutral-500 line-through text-xs">
-                        ₹{calculatedTotal.toLocaleString('en-IN')}
-                      </span>
-                    )}
-                  </div>
-                )}
-              </div>
-
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={closeBookingPopup}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-rose-950/60 hover:bg-rose-900 border border-rose-600/60 text-rose-200 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                >
-                  <X className="w-3.5 h-3.5" />
-                  <span>Cancel / बंद करें</span>
-                </button>
-
-                <button
-                  type="submit"
-                  className="min-h-[42px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs flex items-center gap-1.5 cursor-pointer shadow-md"
-                >
-                  {editingBooking ? (
-                    <>
-                      <CheckCircle className="w-4 h-4" />
-                      <span>Save Changes</span>
-                    </>
-                  ) : !isOwnerQuotedEvent && finalTotal > 0 && paymentMode === 'UPI' ? (
-                    <>
-                      <QrCode className="w-4 h-4" />
-                      <span>Book & Pay (₹{finalTotal.toLocaleString('en-IN')})</span>
-                    </>
                   ) : (
                     <>
-                      <CheckCircle className="w-4 h-4" />
-                      <span>Submit Booking</span>
+                      <span className="text-neutral-400 block text-[10px] uppercase font-bold tracking-wide">
+                        {isOwnerQuotedEvent ? 'Owner Quote Rate' : 'Total Payable • कुल राशि'}
+                      </span>
+                      {isOwnerQuotedEvent ? (
+                        <span className="text-amber-400 font-extrabold text-sm">Owner Set Rate (₹00)</span>
+                      ) : (
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span className="text-white font-mono font-extrabold text-lg sm:text-xl">
+                            ₹{finalTotal.toLocaleString('en-IN')}
+                          </span>
+                          {(effectiveDiscountAmount > 0 || appliedRewardAmount > 0) && (
+                            <>
+                              <span className="text-neutral-500 font-mono line-through text-xs">
+                                ₹{calculatedTotal.toLocaleString('en-IN')}
+                              </span>
+                              <span className="text-[11px] text-emerald-400 font-semibold">
+                                Saved ₹{(effectiveDiscountAmount + appliedRewardAmount).toLocaleString('en-IN')}
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
                     </>
                   )}
-                </button>
-              </div>
+                </div>
+
+                <div className="flex items-center justify-end gap-2">
+                  {currentStep > 1 ? (
+                    <button
+                      type="button"
+                      onClick={() => handleGoToStep((currentStep - 1) as 1 | 2)}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <ArrowLeft className="w-4 h-4" />
+                      <span>Back</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={closeBookingPopup}
+                      className="min-h-[44px] px-4 py-2 rounded-xl bg-neutral-950 hover:bg-neutral-800 border border-neutral-700 text-neutral-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <X className="w-4 h-4 text-rose-400" />
+                      <span>Cancel / बंद करें</span>
+                    </button>
+                  )}
+
+                  {currentStep === 1 && (
+                    <button
+                      type="button"
+                      onClick={() => handleGoToStep(2)}
+                      className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow-lg transition-colors"
+                    >
+                      <span>Next: Select Items</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {currentStep === 2 && (
+                    <button
+                      type="button"
+                      onClick={() => handleGoToStep(3)}
+                      className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow-lg transition-colors"
+                    >
+                      <span>Next: Preview & Pay</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  )}
+
+                  {currentStep === 3 && (
+                    <button
+                      type="submit"
+                      className="min-h-[44px] px-5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs sm:text-sm flex items-center gap-1.5 cursor-pointer shadow-lg transition-colors"
+                    >
+                      {editingBooking ? (
+                        <>
+                          <CheckCircle className="w-4 h-4" />
+                          <span>Save Changes</span>
+                        </>
+                      ) : !isOwnerQuotedEvent && finalTotal > 0 && paymentMode === 'UPI' ? (
+                        <>
+                          <QrCode className="w-4 h-4" />
+                          <span>Book & Pay (₹{finalTotal.toLocaleString('en-IN')})</span>
+                        </>
+                      ) : (
+                        <>
+                          <CheckCircle className="w-4 h-4" />
+                          <span>Submit Booking</span>
+                        </>
+                      )}
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           </form>

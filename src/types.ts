@@ -99,6 +99,9 @@ export interface Booking {
   eventType: EventType;
   duration: EventDuration;
   location: string;
+  exactLocation?: string;
+  locationCoords?: { lat: number; lng: number };
+  locationMapUrl?: string;
   selectedItems?: BookingItem[];
   withGenerator?: boolean;
   generatorCharge?: number;
@@ -128,6 +131,8 @@ export interface Booking {
   editCount?: number;
   editSummary?: string;
   ownerEditReviewed?: boolean;
+  reminder24hSentAt?: string;
+  reminder24hStatus?: 'sent' | 'not_configured' | 'failed';
   createdAt: string;
 }
 
@@ -175,6 +180,8 @@ export interface CustomerUser {
   mobile: string;
   password: string;
   photoUrl?: string;
+  referralCode?: string;
+  referredByCode?: string;
   createdAt: string;
 }
 
@@ -210,13 +217,15 @@ export interface CustomerNotification {
   customerId?: string;
   customerPhone: string;
   customerName: string;
-  type: 'booking_success' | 'booking_cancelled' | 'offer_broadcast';
+  type: 'booking_success' | 'booking_cancelled' | 'offer_broadcast' | 'event_reminder_24h';
   title: string;
   message: string;
   whatsappUrl: string;
   bookingNumber?: string;
   createdAt: string;
   read?: boolean;
+  deliveryStatus?: 'sending' | 'sent' | 'not_configured' | 'failed';
+  deliveryDetail?: string;
 }
 
 export interface AuthSession {

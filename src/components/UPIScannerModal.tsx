@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import QRCode from 'qrcode';
-import { X, Copy, Check, RefreshCw, Tag, Lock, Smartphone, AlertCircle } from 'lucide-react';
+import { X, Copy, Check, RefreshCw, Tag, Lock, Smartphone, AlertCircle, ArrowLeft } from 'lucide-react';
 import { DJLogo } from './DJLogo';
 import { BusinessConfig, DiscountCode } from '../types';
 import { evaluateDiscountCode } from '../utils/discountUtils';
@@ -8,6 +8,8 @@ import { evaluateDiscountCode } from '../utils/discountUtils';
 interface UPIScannerModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onBack?: () => void;
+  backLabel?: string;
   business: BusinessConfig;
   userRole?: 'owner' | 'customer';
   initialAmount?: number;
@@ -27,6 +29,8 @@ const FIXED_PAYEE_NAME = 'SK SOUND DJ BANDI';
 export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
   isOpen,
   onClose,
+  onBack,
+  backLabel = 'Back / वापस',
   userRole = 'customer',
   initialAmount = 2000,
   initialNote = 'SK Sound DJ Bandhi Payment',
@@ -254,19 +258,22 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-[65] flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm"
-      onClick={onClose}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg max-h-[92dvh] flex flex-col bg-neutral-900 border border-neutral-700/80 rounded-2xl shadow-2xl overflow-hidden"
-      >
+    <div className="fixed inset-0 z-[65] flex items-center justify-center p-2.5 sm:p-4 bg-black/80 backdrop-blur-sm">
+      <div className="relative w-full max-w-lg max-h-[92dvh] flex flex-col bg-neutral-900 border border-neutral-700/80 rounded-2xl shadow-2xl overflow-hidden">
         
         {/* Sticky Header */}
-        <div className="px-4 sm:px-5 py-3.5 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <DJLogo size={34} />
+        <div className="px-3.5 sm:px-5 py-3.5 bg-neutral-950 border-b border-neutral-800 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2 min-w-0">
+            <button
+              type="button"
+              onClick={onBack || onClose}
+              className="px-2.5 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-neutral-200 hover:text-white text-xs font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+              aria-label="Back"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span className="hidden xs:inline">Back</span>
+            </button>
+            <DJLogo size={32} />
             <div className="min-w-0">
               <h3 className="text-sm sm:text-base font-bold text-white flex items-center gap-1.5 flex-wrap">
                 <span>SK Sound UPI QR Scanner</span>
@@ -283,8 +290,8 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-neutral-300 hover:text-white rounded-lg bg-neutral-800 hover:bg-neutral-700 transition-colors cursor-pointer shrink-0"
-            aria-label="Close"
+            className="p-2 text-neutral-200 hover:text-white rounded-xl bg-neutral-800 hover:bg-rose-600/80 border border-neutral-700 transition-colors cursor-pointer shrink-0"
+            aria-label="Close Payment"
           >
             <X className="w-5 h-5" />
           </button>
@@ -369,7 +376,6 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <a
                     href={phonepeUri}
-                    target="_top"
                     onClick={(e) => handleUpiAppTap(e, 'PhonePe')}
                     className="min-h-[38px] px-2.5 py-2 rounded-lg bg-[#5f259f] hover:bg-[#702eb8] text-white font-bold text-xs flex items-center justify-center gap-1.5 text-center shadow transition-colors"
                   >
@@ -377,7 +383,6 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
                   </a>
                   <a
                     href={gpayUri}
-                    target="_top"
                     onClick={(e) => handleUpiAppTap(e, 'Google Pay')}
                     className="min-h-[38px] px-2.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 text-center shadow transition-colors"
                   >
@@ -385,7 +390,6 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
                   </a>
                   <a
                     href={paytmUri}
-                    target="_top"
                     onClick={(e) => handleUpiAppTap(e, 'Paytm')}
                     className="min-h-[38px] px-2.5 py-2 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-xs flex items-center justify-center gap-1.5 text-center shadow transition-colors"
                   >
@@ -393,7 +397,6 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
                   </a>
                   <a
                     href={upiUri}
-                    target="_top"
                     onClick={(e) => handleUpiAppTap(e, 'UPI App')}
                     className="min-h-[38px] px-2.5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-black font-extrabold text-xs flex items-center justify-center gap-1.5 text-center shadow transition-colors"
                   >
@@ -582,18 +585,23 @@ export const UPIScannerModal: React.FC<UPIScannerModalProps> = ({
 
         </div>
 
-        {/* Sticky Footer with Clear Cancel Button */}
+        {/* Sticky Footer with Back & Cancel Buttons */}
         <div className="px-4 sm:px-5 py-3 bg-neutral-950 border-t border-neutral-800 flex items-center justify-between gap-2.5 shrink-0">
-          <div className="text-[11px] text-neutral-400 truncate">
-            बाद में भी "My Bookings" से पेमेंट कर सकते हैं
-          </div>
+          <button
+            type="button"
+            onClick={onBack || onClose}
+            className="min-h-[40px] px-3.5 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-100 border border-neutral-700 font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>{backLabel}</span>
+          </button>
           <button
             type="button"
             onClick={onClose}
             className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-950/70 hover:bg-rose-900 text-rose-200 border border-rose-600/60 font-bold text-xs flex items-center gap-1.5 cursor-pointer shrink-0 transition-colors"
           >
             <X className="w-4 h-4" />
-            <span>Cancel / बंद करें</span>
+            <span>Close / बंद करें</span>
           </button>
         </div>
 

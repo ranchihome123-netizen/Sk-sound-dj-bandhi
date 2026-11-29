@@ -60,6 +60,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   const [regPassword, setRegPassword] = useState('');
   const [regConfirmPassword, setRegConfirmPassword] = useState('');
   const [regPhoto, setRegPhoto] = useState('');
+  const [regReferralCode, setRegReferralCode] = useState('');
 
   // Forgot password state
   const [forgotMobile, setForgotMobile] = useState('');
@@ -77,6 +78,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
   authBackStateRef.current = { activeRoleTab, customerView };
 
   useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const refParam = (params.get('ref') || '').trim().toUpperCase();
+    if (refParam) {
+      setRegReferralCode(refParam);
+      setActiveRoleTab('customer');
+      setCustomerView('register');
+    }
+
     const armAuthGuard = () => {
       if (!window.history.state?.skAuthGuard) {
         window.history.pushState({ skAuthGuard: true }, '');
@@ -249,12 +258,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
       return;
     }
 
+    const cleanRefCode = regReferralCode.trim().toUpperCase();
+    const generatedReferralCode = `SK${cleanMobile.slice(-4)}${Math.random()
+      .toString(36)
+      .slice(2, 4)
+      .toUpperCase()}`;
+
     const newCust: CustomerUser = {
       id: 'cust_' + Date.now(),
       name: regName.trim(),
       mobile: cleanMobile,
       password: regPassword,
       photoUrl: regPhoto,
+      referralCode: generatedReferralCode,
+      referredByCode: cleanRefCode || undefined,
       createdAt: new Date().toISOString()
     };
 
@@ -659,6 +676,19 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({
                         onChange={(e) => setRegConfirmPassword(e.target.value)}
                         placeholder="Re-enter password"
                         className="w-full px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-lg text-sm font-mono text-white focus:outline-none focus:border-amber-400"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-amber-300 mb-1">
+                        Referral Code (Optional / रेफरल कोड)
+                      </label>
+                      <input
+                        type="text"
+                        value={regReferralCode}
+                        onChange={(e) => setRegReferralCode(e.target.value.toUpperCase())}
+                        placeholder="e.g. SK4821AB (अगर दोस्त ने रेफर किया है)"
+                        className="w-full px-3 py-2 bg-neutral-950 border border-neutral-800 rounded-lg text-sm font-mono uppercase text-amber-300 placeholder-neutral-500 focus:outline-none focus:border-amber-400"
                       />
                     </div>
 
